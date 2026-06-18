@@ -1,0 +1,2758 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Webcam DSP</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #090d18;
+      color: #edf2ff;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      min-height: 100vh;
+      margin: 0;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+      background:
+        radial-gradient(circle at 20% 10%, #173a6a 0, transparent 35%),
+        radial-gradient(circle at 85% 90%, #183f3b 0, transparent 30%),
+        #090d18;
+    }
+
+    main {
+      width: min(100%, 1100px);
+      padding: clamp(20px, 4vw, 40px);
+      border: 1px solid #263351;
+      border-radius: 24px;
+      background: rgb(10 15 29 / 88%);
+      box-shadow: 0 24px 80px rgb(0 0 0 / 45%);
+    }
+
+    header {
+      display: flex;
+      justify-content: space-between;
+      gap: 24px;
+      align-items: end;
+      margin-bottom: 24px;
+    }
+
+    h1 {
+      margin: 0 0 8px;
+      font-size: clamp(1.8rem, 4vw, 3.4rem);
+      letter-spacing: -0.04em;
+    }
+
+    p { margin: 0; color: #aebbd6; }
+
+    .status {
+      flex: 0 0 auto;
+      padding: 8px 12px;
+      border: 1px solid #344363;
+      border-radius: 999px;
+      color: #b9c5dc;
+      background: #10182b;
+      font-size: 0.85rem;
+    }
+
+    .status.active {
+      border-color: #21876f;
+      color: #87f4d3;
+      background: #0d2926;
+    }
+
+    .viewer {
+      position: relative;
+      aspect-ratio: 16 / 9;
+      border: 1px solid #2c3b5d;
+      border-radius: 18px;
+      background: #03050a;
+      overflow: hidden;
+    }
+
+    canvas { width: 100%; height: 100%; display: block; object-fit: contain; }
+    video { display: none; }
+
+    .empty-message {
+      position: absolute;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+      text-align: center;
+      color: #71809e;
+      pointer-events: none;
+    }
+
+    .empty-message[hidden] { display: none; }
+
+    .controls {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 12px;
+      margin-top: 16px;
+    }
+
+    button, select, input {
+      width: 100%;
+      min-height: 44px;
+      border: 1px solid #334363;
+      border-radius: 12px;
+      padding: 10px 14px;
+      color: #edf2ff;
+      background: #111a2e;
+      font: inherit;
+    }
+
+    button { cursor: pointer; font-weight: 700; }
+    button:hover:not(:disabled) { border-color: #5e78a7; background: #18243d; }
+    button:disabled { cursor: not-allowed; opacity: 0.45; }
+
+    .primary { border-color: #287e70; background: #155e52; }
+    .primary:hover:not(:disabled) { background: #197565; }
+
+    .tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 24px;
+      border-bottom: 1px solid #263351;
+      padding-bottom: 12px;
+    }
+
+    .tab {
+      width: auto;
+      min-height: 38px;
+      padding: 8px 16px;
+      background: #111a2e;
+      font-size: 0.9rem;
+    }
+
+    .tab.selected {
+      border-color: #53cdb2;
+      background: #133b35;
+      color: #87f4d3;
+    }
+
+    .panel { margin-top: 18px; }
+    .panel[hidden] { display: none; }
+
+    label {
+      display: grid;
+      gap: 7px;
+      color: #aebbd6;
+      font-size: 0.82rem;
+      font-weight: 700;
+    }
+
+    input[type="range"] { padding-inline: 0; accent-color: #53cdb2; }
+
+    .row {
+      display: grid;
+      grid-template-columns: 1fr 2fr;
+      gap: 16px;
+      align-items: start;
+      margin-bottom: 16px;
+    }
+
+    .math {
+      margin-top: 10px;
+      padding: 14px 16px;
+      border: 1px solid #2c3b5d;
+      border-radius: 12px;
+      background: #0a1120;
+      color: #c4d0ea;
+      font-family: "Cambria Math", "Latin Modern Math", Georgia, serif;
+      font-size: 1.02rem;
+      line-height: 1.6;
+    }
+
+    .math .var { color: #87f4d3; font-style: italic; }
+    .math small { display: block; margin-top: 8px; color: #8595b6; font-family: Inter, sans-serif; font-size: 0.8rem; }
+
+    .kernel-grid {
+      display: inline-grid;
+      gap: 6px;
+      margin-top: 8px;
+    }
+
+    .kernel-grid input {
+      width: 62px;
+      min-height: 38px;
+      text-align: center;
+      padding: 6px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .kernel-meta {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      margin-top: 12px;
+    }
+
+    .hint { color: #8595b6; font-size: 0.82rem; font-weight: 400; margin-top: 4px; }
+
+    .error {
+      min-height: 1.4em;
+      margin-top: 14px;
+      color: #ff9d9d;
+      font-size: 0.9rem;
+    }
+
+    @media (max-width: 760px) {
+      header { align-items: start; flex-direction: column; }
+      .controls { grid-template-columns: 1fr 1fr; }
+      .row { grid-template-columns: 1fr; }
+    }
+    /* Análise espectral */
+    .spectral-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 14px;
+      margin-top: 16px;
+    }
+    .spectral-cell {
+      border: 1px solid #2c3b5d;
+      border-radius: 12px;
+      background: #0a1120;
+      padding: 10px;
+    }
+    .spectral-cell h3 {
+      margin: 0 0 8px;
+      font-size: 0.82rem;
+      font-weight: 700;
+      color: #87f4d3;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    .spectral-cell canvas {
+      width: 100%;
+      height: auto;
+      aspect-ratio: 1 / 1;
+      border-radius: 8px;
+      background: #03050a;
+      image-rendering: pixelated;
+    }
+    .spectral-cell.wide { grid-column: 1 / -1; }
+    .spectral-cell.wide canvas { aspect-ratio: 4 / 1; image-rendering: auto; }
+    .metric-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 18px;
+      margin-top: 6px;
+      padding: 10px 12px;
+      border: 1px solid #2c3b5d;
+      border-radius: 10px;
+      background: #0a1120;
+      font-size: 0.85rem;
+      color: #c4d0ea;
+    }
+    .metric-bar b { color: #87f4d3; font-variant-numeric: tabular-nums; }
+    @media (max-width: 760px) {
+      .spectral-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+
+  <!-- TensorFlow.js + modelos via CDN (requer internet). Versões fixadas e compatíveis entre si. -->
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-core@4.22.0/dist/tf-core.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-converter@4.22.0/dist/tf-converter.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-backend-webgl@4.22.0/dist/tf-backend-webgl.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-backend-cpu@4.22.0/dist/tf-backend-cpu.min.js"></script>
+  
+  <!-- Mediapipe scripts MUST be loaded BEFORE their respective tensorflow-models wrappers! -->
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh@0.4/face_mesh.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4/hands.js" crossorigin="anonymous"></script>
+
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/pose-detection@2.1.3/dist/pose-detection.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/body-segmentation@1.0.2/dist/body-segmentation.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/face-landmarks-detection@1.0.6/dist/face-landmarks-detection.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/hand-pose-detection@2.0.1/dist/hand-pose-detection.min.js"></script>
+  
+  <!-- Transformers.js for DETR/YOLOS -->
+  <script type="module">
+    import { pipeline, env } from 'https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.0';
+    window.transformers = { pipeline, env };
+  </script>
+</head>
+<body>
+  <main>
+    <header>
+      <div>
+        <h1>Webcam DSP</h1>
+        <p>Processamento digital de sinais de vídeo em tempo real no navegador.</p>
+      </div>
+      <div id="status" class="status">Câmera desligada</div>
+    </header>
+
+    <section class="viewer" aria-label="Visualização da webcam">
+      <video id="video" autoplay playsinline muted></video>
+      <canvas id="canvas"></canvas>
+      <div id="emptyMessage" class="empty-message">
+        Clique em "Iniciar câmera" e autorize o acesso.
+      </div>
+    </section>
+
+    <section class="controls">
+      <button id="startButton" class="primary" type="button">Iniciar câmera</button>
+      <button id="stopButton" type="button" disabled>Parar</button>
+      <button id="snapshotButton" type="button" disabled>Salvar imagem</button>
+    </section>
+
+    <!-- PAINEL BORDAS SOTA -->
+    <section id="panel-edges" class="panel" role="tabpanel">
+      <div class="row">
+        <label>
+          Algoritmo de Borda Clássico:
+          <select id="edgeAlgorithm">
+            <option value="canny">Detector de Canny (1986)</option>
+            <option value="marr">Marr-Hildreth / LoG (1980)</option>
+          </select>
+        </label>
+        
+        <label id="cannyParams">
+          Limiar Histerese (Canny):
+          <input type="range" id="cannyThresh" min="10" max="150" value="50">
+        </label>
+        <label id="marrParams" style="display:none">
+          Variância (Sigma) LoG:
+          <input type="range" id="marrSigma" min="0.5" max="3" step="0.1" value="1.4">
+        </label>
+      </div>
+    </section>
+
+    <!-- PAINEL DENOISE AVANÇADO -->
+    <section id="panel-denoise" class="panel" role="tabpanel">
+      <div class="row">
+        <label>
+          Algoritmo de Filtragem:
+          <select id="denoiseAlgorithm">
+            <option value="bilateral">Filtro Bilateral</option>
+            <option value="perona">Perona-Malik (Difusão Anisotrópica)</option>
+          </select>
+        </label>
+
+        <label id="bilateralParams">
+          Intensidade (Sigma Fotométrico):
+          <input type="range" id="bilateralColor" min="10" max="150" value="50">
+        </label>
+        <label id="peronaParams" style="display:none">
+          Iterações (Perona-Malik):
+          <input type="range" id="peronaIter" min="1" max="10" value="3">
+        </label>
+      </div>
+    </section>
+
+    <!-- PAINEL OBJETOS SOTA (TRANSFORMERS) -->
+    <section id="panel-objectsota" class="panel" role="tabpanel">
+      <div class="row">
+        <label>
+          Modelo:
+          <select id="sotaModel">
+            <option value="Xenova/yolov8n">YOLOv8 Nano (Super Rápido)</option>
+            <option value="Xenova/yolos-tiny">YOLOS Tiny (Tempo Real)</option>
+            <option value="Xenova/detr-resnet-50">DETR ResNet-50 (Acurácia máxima)</option>
+          </select>
+        </label>
+        <button id="loadSotaBtn" class="primary" type="button" style="margin-top: 24px;">Carregar Modelo SOTA</button>
+      </div>
+      <div class="row">
+        <label>
+          Limiar de Confiança:
+          <input type="range" id="sotaConfidence" min="0.1" max="1.0" step="0.05" value="0.8">
+          <span id="sotaConfVal">80%</span>
+        </label>
+      </div>
+      <p class="hint" style="color:#d49f00;">Atenção: O download inicial do modelo pode levar alguns minutos dependendo da sua conexão (50MB a 150MB).</p>
+    </section>
+
+    <nav class="tabs" role="tablist">
+      <button class="tab selected" data-tab="spatial" type="button" role="tab">Filtragem 2D</button>
+      <button class="tab" data-tab="temporal" type="button" role="tab">Temporal</button>
+      <button class="tab" data-tab="frequency" type="button" role="tab">Frequência</button>
+      <button class="tab" data-tab="compare" type="button" role="tab">Comparar</button>
+      <button class="tab" data-tab="spectral" type="button" role="tab">Espectral</button>
+      <button class="tab" data-tab="histogram" type="button" role="tab">Histograma</button>
+      <button class="tab" data-tab="colortrack" type="button" role="tab">Rastreio Cor</button>
+      <button class="tab" data-tab="opticalflow" type="button" role="tab">Optical Flow</button>
+      <button class="tab" data-tab="qrcode" type="button" role="tab">Leitor QR</button>
+      <button class="tab" data-tab="background" type="button" role="tab">Fundo (IA)</button>
+      <button class="tab" data-tab="pose" type="button" role="tab">Corpo (IA)</button>
+      <button class="tab" data-tab="face" type="button" role="tab">Rosto (IA)</button>
+      <button class="tab" data-tab="hand" type="button" role="tab">Mãos (IA)</button>
+      <button class="tab" data-tab="object" type="button" role="tab">Objetos (IA)</button>
+      <button class="tab" data-tab="edges" type="button" role="tab">Bordas SOTA</button>
+      <button class="tab" data-tab="denoise" type="button" role="tab">Denoise Avançado</button>
+      <button class="tab" data-tab="objectsota" type="button" role="tab">SOTA (YOLO/DETR)</button>
+    </nav>
+
+    <section id="panel-spatial" class="panel" role="tabpanel">
+      <div class="row">
+        <label>
+          Kernel (preset)
+          <select id="kernelPreset">
+            <option value="identity">Identidade (sem efeito)</option>
+            <option value="box">Média 3×3 (passa-baixa)</option>
+            <option value="gauss">Gaussiano 3×3 (passa-baixa)</option>
+            <option value="sharpen">Sharpen (realce)</option>
+            <option value="sobelX">Sobel X (bordas horizontais)</option>
+            <option value="sobelY">Sobel Y (bordas verticais)</option>
+            <option value="laplacian">Laplaciano (bordas)</option>
+            <option value="emboss">Emboss (relevo)</option>
+          </select>
+          <span class="hint">Edite os coeficientes abaixo para criar seu próprio kernel.</span>
+        </label>
+
+        <div>
+          <label style="margin-bottom:8px">Coeficientes do kernel <span id="kernelName" class="var"></span></label>
+          <div id="kernelGrid" class="kernel-grid" style="grid-template-columns:repeat(3,auto)"></div>
+          <div class="kernel-meta">
+            <label>
+              Divisor (normalização)
+              <input id="kernelDivisor" type="number" step="0.1" value="1">
+            </label>
+            <label>
+              Bias (offset)
+              <input id="kernelBias" type="number" step="1" value="0">
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <div class="math">
+        Convolução discreta 2D:<br>
+        <span class="var">g</span>(x, y) = ( 1 / <span class="var">D</span> ) · Σ<sub>i</sub> Σ<sub>j</sub>
+        <span class="var">h</span>(i, j) · <span class="var">f</span>(x − i, y − j) + <span class="var">b</span>
+        <small>
+          f = imagem de entrada (luminância) · h = kernel · D = divisor ·
+          b = bias · bordas tratadas por replicação. Σ h(i,j) define o ganho DC do filtro.
+        </small>
+      </div>
+    </section>
+
+    <section id="panel-temporal" class="panel" role="tabpanel" hidden>
+      <div class="row">
+        <label>
+          Modo temporal
+          <select id="temporalMode">
+            <option value="none">Sem efeito</option>
+            <option value="average">Média móvel (atenua ruído)</option>
+            <option value="motion">Detecção de movimento (diferença)</option>
+          </select>
+        </label>
+
+        <label>
+          <span id="temporalParamLabel">Fator α (suavização):</span> <span id="alphaValue">0.20</span>
+          <input id="temporalParam" type="range" min="0.01" max="1" step="0.01" value="0.2">
+          <span class="hint" id="temporalHint">α baixo = rastro longo (muita memória); α=1 = sem suavização. Mova a mão na frente da câmera para ver o efeito.</span>
+        </label>
+      </div>
+
+      <div class="math" id="temporalMath">
+        Média móvel exponencial (filtro IIR de 1ª ordem):<br>
+        <span class="var">y</span>[n] = <span class="var">α</span> · <span class="var">x</span>[n] +
+        (1 − <span class="var">α</span>) · <span class="var">y</span>[n − 1]
+        <small>
+          x[n] = quadro atual · y[n] = saída · n = índice temporal do quadro.
+          Equivale a um passa-baixa no tempo: reduz ruído mas adiciona "rastro".
+        </small>
+      </div>
+    </section>
+
+    <section id="panel-frequency" class="panel" role="tabpanel" hidden>
+      <div class="row">
+        <label>
+          Filtro
+          <select id="freqMode">
+            <option value="none">Sem efeito</option>
+            <option value="lowpass">Passa-baixa (suavização)</option>
+            <option value="highpass">Passa-alta (detalhes)</option>
+          </select>
+        </label>
+
+        <label>
+          Frequência de corte (raio σ): <span id="sigmaValue">2.0</span>
+          <input id="sigma" type="range" min="0.5" max="8" step="0.5" value="2">
+          <span class="hint">σ maior remove mais frequências altas (mais borrado).</span>
+        </label>
+      </div>
+
+      <div class="math">
+        Filtragem por kernel Gaussiano separável (aproxima resposta em frequência):<br>
+        Passa-baixa: <span class="var">g</span> = <span class="var">f</span> ∗ <span class="var">G</span><sub>σ</sub>
+        &nbsp;·&nbsp;
+        Passa-alta: <span class="var">g</span> = <span class="var">f</span> − ( <span class="var">f</span> ∗ <span class="var">G</span><sub>σ</sub> )
+        <small>
+          G_σ(x) = (1/√(2πσ²))·e^(−x²/2σ²). A convolução com a Gaussiana atenua componentes
+          de alta frequência (teorema da convolução: produto no domínio de Fourier). O passa-alta
+          é o resíduo f − LP(f).
+        </small>
+      </div>
+    </section>
+
+    <section id="panel-compare" class="panel" role="tabpanel" hidden>
+      <p class="hint" style="margin-bottom:14px">
+        Grade 2×2: o quadrante superior-esquerdo é sempre a imagem original.
+        Escolha um filtro para cada um dos outros três quadrantes e compare o efeito
+        sobre o mesmo quadro, em tempo real.
+      </p>
+      <div class="row" style="grid-template-columns:1fr 1fr 1fr">
+        <label>
+          Quadrante superior-direito
+          <select id="cmpTR" class="cmp-select"></select>
+        </label>
+        <label>
+          Quadrante inferior-esquerdo
+          <select id="cmpBL" class="cmp-select"></select>
+        </label>
+        <label>
+          Quadrante inferior-direito
+          <select id="cmpBR" class="cmp-select"></select>
+        </label>
+      </div>
+      <div class="math">
+        Cada quadrante aplica um operador DSP independente sobre o mesmo sinal de entrada
+        <span class="var">f</span>(x, y).
+        <small>
+          Útil para comparar resposta de passa-baixa, passa-alta e detectores de borda
+          lado a lado. Os rótulos são desenhados sobre cada quadrante.
+        </small>
+      </div>
+    </section>
+
+    <section id="panel-spectral" class="panel" role="tabpanel" hidden>
+      <div class="row" style="grid-template-columns:1fr 1fr 1fr">
+        <label>
+          Tamanho da FFT
+          <select id="fftSizeSel">
+            <option value="128">128×128 (rápido)</option>
+            <option value="256" selected>256×256 (equilibrado)</option>
+            <option value="512">512×512 (detalhado)</option>
+          </select>
+          <span class="hint">Menor = mais FPS; maior = mais resolução espectral.</span>
+        </label>
+        <label>
+          Filtro na frequência
+          <select id="fftFilter">
+            <option value="none">Nenhum (só observar)</option>
+            <option value="low">Passa-baixa ideal</option>
+            <option value="high">Passa-alta ideal</option>
+            <option value="band">Passa-faixa ideal</option>
+          </select>
+        </label>
+        <label>
+          Raio de corte r₀: <span id="fftR0val">40</span>
+          <input id="fftR0" type="range" min="2" max="120" step="1" value="40">
+        </label>
+        <label>
+          Largura da faixa: <span id="fftR1val">20</span>
+          <input id="fftR1" type="range" min="2" max="120" step="1" value="20">
+          <span class="hint">Usada só no passa-faixa (anel r₀ a r₀+largura).</span>
+        </label>
+      </div>
+
+      <div class="metric-bar">
+        <span>Tamanho da FFT: <b id="fftSize">256×256</b></span>
+        <span>Energia retida: <b id="fftEnergy">—</b></span>
+        <span>Freq. dominante (raio): <b id="fftDom">—</b></span>
+        <span>FPS análise: <b id="fftFps">—</b></span>
+      </div>
+
+      <div class="spectral-grid">
+        <div class="spectral-cell">
+          <h3>Entrada (luminância)</h3>
+          <canvas id="specInput" width="256" height="256"></canvas>
+        </div>
+        <div class="spectral-cell">
+          <h3>Espectro de magnitude (log, DC central)</h3>
+          <canvas id="specMag" width="256" height="256"></canvas>
+        </div>
+        <div class="spectral-cell">
+          <h3>Espectro filtrado (máscara aplicada)</h3>
+          <canvas id="specFiltered" width="256" height="256"></canvas>
+        </div>
+        <div class="spectral-cell">
+          <h3>Reconstrução (IFFT)</h3>
+          <canvas id="specRecon" width="256" height="256"></canvas>
+        </div>
+        <div class="spectral-cell wide">
+          <h3>Perfil radial — energia × frequência espacial</h3>
+          <canvas id="specRadial" width="1024" height="256"></canvas>
+        </div>
+        <div class="spectral-cell wide">
+          <h3>Espectrograma temporal — perfil radial ao longo do tempo</h3>
+          <canvas id="specSpectro" width="1024" height="256"></canvas>
+        </div>
+      </div>
+
+      <div class="math">
+        Transformada discreta de Fourier 2D:<br>
+        <span class="var">F</span>(u, v) = Σ<sub>x</sub> Σ<sub>y</sub>
+        <span class="var">f</span>(x, y) · e<sup>−j2π(ux/N + vy/N)</sup>
+        <small>
+          O espectro mostra |F(u,v)| em escala log com o termo DC no centro (fftshift).
+          Energia longe do centro = altas frequências espaciais (bordas, texturas finas).
+          A filtragem multiplica F por uma máscara H(u,v) e reconstrói por IFFT:
+          g = ℱ⁻¹{ H · F }. O perfil radial é a média de |F| por anel de raio constante.
+        </small>
+      </div>
+    </section>
+
+    <section id="panel-pose" class="panel" role="tabpanel" hidden>
+      <div class="row">
+        <div>
+          <label style="margin-bottom:8px">Visão Computacional Semântica</label>
+          <p class="hint">Este modo utiliza redes neurais convolucionais (MoveNet Lightning via TensorFlow.js) executadas diretamente no hardware local (WebGL) para identificar 17 pontos anatômicos em tempo real.</p>
+        </div>
+        <div>
+          <label>
+            Suavização temporal (α): <span id="poseAlphaVal">0.30</span>
+            <input id="poseAlpha" type="range" min="0.05" max="1" step="0.05" value="0.3">
+            <span class="hint">α baixo = pontos mais estáveis (menos "piscando"), porém respondem mais devagar ao movimento. α=1 = sem suavização.</span>
+          </label>
+          <label style="margin-top:12px">
+            <span style="display:flex;align-items:center;gap:8px">
+              <input id="poseGestures" type="checkbox" checked style="width:auto;min-height:auto">
+              Detectar gestos / comportamento
+            </span>
+            <span class="hint">Mão no rosto/telefone, cabeça baixa, ombros caídos, braços cruzados.</span>
+          </label>
+        </div>
+      </div>
+
+      <div id="poseAlerts" class="metric-bar" style="display:none">
+        <span>Estado: <b id="poseState">Observando…</b></span>
+        <span>Confiança média: <b id="poseConf">—</b></span>
+        <span>FPS IA: <b id="poseFps">—</b></span>
+      </div>
+      <div class="math">
+        Estimação de Pose baseada em Aprendizado Profundo:<br>
+        <span class="var">P</span> = Argmax<sub>x,y</sub> Heatmap(<span class="var">f</span>) 
+        <small>
+          Diferente dos filtros determinísticos de DSP que processam frequências e intensidades locais, as arquiteturas de inteligência artificial extraem mapas de feições hierárquicos para inferir a probabilidade de localização espacial de estruturas biológicas.
+        </small>
+      </div>
+    </section>
+
+    <section id="panel-object" class="panel" role="tabpanel" hidden>
+      <div class="row">
+        <div>
+          <label style="margin-bottom:8px">Detecção de Objetos Genéricos</label>
+          <p class="hint">Identifica até 80 tipos de objetos (ex: pessoas, carros, cadeiras, xícaras, maçãs, teclados) usando a rede neural COCO-SSD.</p>
+        </div>
+        <div>
+          <label>
+            Confiança mínima: <span id="objConfVal">50%</span>
+            <input id="objConf" type="range" min="0.1" max="0.9" step="0.05" value="0.5">
+            <span class="hint">Aumente para reduzir falsos positivos.</span>
+          </label>
+        </div>
+      </div>
+      <div id="objAlerts" class="metric-bar" style="display:none">
+        <span>Objetos detectados: <b id="objCount">0</b></span>
+        <span>FPS IA: <b id="objFps">—</b></span>
+      </div>
+    </section>
+
+    <!-- 1. Histogram -->
+    <section id="panel-histogram" class="panel" role="tabpanel" hidden>
+      <div class="row">
+        <div>
+          <label style="margin-bottom:8px">Histograma e Equalização</label>
+          <p class="hint">Calcula a distribuição de tons. A Equalização melhora automaticamente o contraste de imagens escuras ou opacas.</p>
+        </div>
+        <div>
+          <button id="eqButton" class="primary" type="button" style="width:auto">Aplicar Auto-Contraste (Equalizar)</button>
+        </div>
+      </div>
+      <div class="spectral-grid" style="grid-template-columns: 1fr; margin-top: 12px;">
+        <div class="spectral-cell wide">
+          <h3>Distribuição de Luminância (0 a 255)</h3>
+          <canvas id="histCanvas" width="1024" height="256" style="aspect-ratio: 4/1; width: 100%;"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. Color Tracking -->
+    <section id="panel-colortrack" class="panel" role="tabpanel" hidden>
+      <div class="row">
+        <div>
+          <label style="margin-bottom:8px">Rastreamento de Cor (Clique no Vídeo)</label>
+          <p class="hint">Clique no vídeo da câmera acima para selecionar uma cor. O algoritmo encontrará o centro de massa dessa cor.</p>
+        </div>
+        <div>
+          <label>
+            Tolerância: <span id="colorTolVal">40</span>
+            <input id="colorTol" type="range" min="10" max="100" step="1" value="40">
+          </label>
+          <div style="display:flex; align-items:center; gap: 8px; margin-top: 8px;">
+            <div id="colorSwatch" style="width: 24px; height: 24px; border-radius: 4px; border: 1px solid #fff; background: #000;"></div>
+            <span id="colorHex" style="font-family: monospace; color: #87f4d3;">#000000</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. Optical Flow -->
+    <section id="panel-opticalflow" class="panel" role="tabpanel" hidden>
+      <div class="row">
+        <div>
+          <label style="margin-bottom:8px">Fluxo Óptico (Detecção de Movimento Vetorial)</label>
+          <p class="hint">Rastreia a direção do movimento dos pixels entre os quadros usando rastreamento de blocos. Mova a câmera ou objetos rapidamente.</p>
+        </div>
+        <div>
+          <label>
+            Sensibilidade: <span id="ofSensVal">5</span>
+            <input id="ofSens" type="range" min="1" max="20" step="1" value="5">
+          </label>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. QR Code -->
+    <section id="panel-qrcode" class="panel" role="tabpanel" hidden>
+      <div class="row">
+        <div>
+          <label style="margin-bottom:8px">Leitor de Códigos (Nativo)</label>
+          <p class="hint">Aponte um QR Code ou Código de Barras para a câmera.</p>
+        </div>
+      </div>
+      <div class="metric-bar" style="font-size: 1.1rem; justify-content: center; padding: 20px;">
+        <span id="qrResult" style="color: #87f4d3;">Aguardando código...</span>
+      </div>
+    </section>
+
+    <!-- 5. Background Removal (Chroma Key) -->
+    <section id="panel-background" class="panel" role="tabpanel" hidden>
+      <div class="row">
+        <div>
+          <label style="margin-bottom:8px">Segmentação de Fundo (IA)</label>
+          <p class="hint">Separa a pessoa do fundo usando redes neurais (Body Segmentation).</p>
+        </div>
+        <div>
+          <label>
+            Modo:
+            <select id="bgMode">
+              <option value="green">Fundo Verde (Chroma Key)</option>
+              <option value="blur">Desfocar Fundo</option>
+              <option value="transparent">Fundo Invisível (Preto)</option>
+            </select>
+          </label>
+        </div>
+      </div>
+    </section>
+
+    <!-- 6. Face Mesh -->
+    <section id="panel-face" class="panel" role="tabpanel" hidden>
+      <div class="row">
+        <div>
+          <label style="margin-bottom:8px">Malha Facial 3D (IA)</label>
+          <p class="hint">Extrai 468 pontos do rosto em tempo real (Face Landmarks Detection).</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 7. Hand Tracking -->
+    <section id="panel-hand" class="panel" role="tabpanel" hidden>
+      <div class="row">
+        <div>
+          <label style="margin-bottom:8px">Rastreamento de Mãos (IA)</label>
+          <p class="hint">Detecta e mapeia as articulações das mãos (Hand Pose Detection).</p>
+        </div>
+      </div>
+    </section>
+
+    <div id="error" class="error" role="alert"></div>
+  </main>
+
+  <script>
+    // Fix global para Android/Mali GPUs: Força precisão de 32-bits (evita que a IA não detecte nada no tablet)
+    if (typeof tf !== 'undefined') {
+      tf.env().set('WEBGL_FORCE_F16_TEXTURES', false);
+      tf.env().set('WEBGL_PACK', false);
+    }
+    const video = document.querySelector("#video");
+    const canvas = document.querySelector("#canvas");
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    // ---- Espelhamento (efeito espelho natural da webcam) ----
+    // Desenha o vídeo invertido horizontalmente. Todo o pipeline (filtros, IA) passa a operar
+    // sobre a imagem espelhada; para os overlays de IA, invertemos X com mx() para casar.
+    const MIRROR = true;
+    function drawVideoMirrored(w, h) {
+      if (!MIRROR) { context.drawImage(video, 0, 0, w, h); return; }
+      context.save();
+      context.translate(w, 0);
+      context.scale(-1, 1);
+      context.drawImage(video, 0, 0, w, h);
+      context.restore();
+    }
+    // espelha uma coordenada X de inferida (que vem no espaço não-espelhado do vídeo)
+    function mx(x) { return MIRROR ? (canvas.width - x) : x; }
+    // ---- Controle de taxa de inferência de IA (desempenho) ----
+    // Modelos pesados não precisam rodar a cada frame; inferimos a cada N frames
+    // e reaproveitamos o último resultado para desenhar, mantendo o vídeo fluido.
+    let frameCounter = 0;
+    const AI_INFER_EVERY = 2;        // 1 = todo frame; 2 = a cada 2 frames; 3 = a cada 3...
+    let lastPoses = null, lastFaces = null, lastHands = null;
+    const startButton = document.querySelector("#startButton");
+    const stopButton = document.querySelector("#stopButton");
+    const snapshotButton = document.querySelector("#snapshotButton");
+    const status = document.querySelector("#status");
+    const errorBox = document.querySelector("#error");
+    const emptyMessage = document.querySelector("#emptyMessage");
+
+    // Controles por aba
+    const tabs = [...document.querySelectorAll(".tab")];
+    const kernelPreset = document.querySelector("#kernelPreset");
+    const kernelGrid = document.querySelector("#kernelGrid");
+    const kernelName = document.querySelector("#kernelName");
+    const kernelDivisor = document.querySelector("#kernelDivisor");
+    const kernelBias = document.querySelector("#kernelBias");
+    const temporalMode = document.querySelector("#temporalMode");
+    const temporalParam = document.querySelector("#temporalParam");
+    const alphaValue = document.querySelector("#alphaValue");
+    const freqMode = document.querySelector("#freqMode");
+    const sigma = document.querySelector("#sigma");
+    const sigmaValue = document.querySelector("#sigmaValue");
+    const cmpTR = document.querySelector("#cmpTR");
+    const cmpBL = document.querySelector("#cmpBL");
+    const cmpBR = document.querySelector("#cmpBR");
+    // Análise espectral
+    const fftFilter = document.querySelector("#fftFilter");
+    const fftSizeSel = document.querySelector("#fftSizeSel");
+    const fftR0 = document.querySelector("#fftR0");
+    const fftR1 = document.querySelector("#fftR1");
+    const fftR0val = document.querySelector("#fftR0val");
+    const fftR1val = document.querySelector("#fftR1val");
+    const fftEnergyEl = document.querySelector("#fftEnergy");
+    const fftDomEl = document.querySelector("#fftDom");
+    const fftFpsEl = document.querySelector("#fftFps");
+    const specInput = document.querySelector("#specInput");
+    const specMag = document.querySelector("#specMag");
+    const specFiltered = document.querySelector("#specFiltered");
+    const specRecon = document.querySelector("#specRecon");
+    const specRadial = document.querySelector("#specRadial");
+    const specSpectro = document.querySelector("#specSpectro");
+
+    let stream = null;
+    let animationFrameId = null;
+    let cameras = [];
+    let selectedDeviceId = "";
+    let activeTab = "spatial";
+    let prevFrame = null;   // estado temporal (y[n-1] ou quadro anterior)
+
+    // Variáveis do Rastreador de Poses (IA)
+    let detector = null;
+    let isDetectorLoading = false;
+    // estado da suavização temporal (EMA) e detecção de gestos
+    const smoothKp = new Array(17).fill(null);   // posição suavizada {x,y,score} por keypoint
+    let poseLastTime = performance.now();
+    const gestureHold = {};                       // contadores de persistência por gesto (anti-flicker)
+    const poseAlpha = document.querySelector("#poseAlpha");
+    const poseAlphaVal = document.querySelector("#poseAlphaVal");
+    const poseGestures = document.querySelector("#poseGestures");
+    const poseAlerts = document.querySelector("#poseAlerts");
+    const poseStateEl = document.querySelector("#poseState");
+    const poseConfEl = document.querySelector("#poseConf");
+    const poseFpsEl = document.querySelector("#poseFps");
+    const MOVENET_PAIRS = [
+      [0, 1], [0, 2], [1, 3], [2, 4], // Rosto
+      [5, 6], // Ombros
+      [5, 7], [7, 9], // Braço Esquerdo
+      [6, 8], [8, 10], // Braço Direito
+      [5, 11], [6, 12], [11, 12], // Tronco
+      [11, 13], [13, 15], // Perna Esquerda
+      [12, 14], [14, 16] // Perna Direita
+    ];
+
+    // --- Variáveis das Novas Funcionalidades ---
+    // Histograma
+    const histCanvas = document.querySelector("#histCanvas");
+    const histCtx = histCanvas?.getContext("2d");
+    let isEqualizing = false;
+    document.querySelector("#eqButton")?.addEventListener("click", () => { isEqualizing = !isEqualizing; });
+
+    // Color Tracking
+    const colorTol = document.querySelector("#colorTol");
+    const colorTolVal = document.querySelector("#colorTolVal");
+    const colorSwatch = document.querySelector("#colorSwatch");
+    const colorHex = document.querySelector("#colorHex");
+    let trackColorRGB = [255, 0, 0];
+    let isTrackingColor = false;
+    canvas.addEventListener("click", (e) => {
+      if (activeTab !== "colortrack") return;
+      const rect = canvas.getBoundingClientRect();
+      const x = Math.floor((e.clientX - rect.left) * (canvas.width / rect.width));
+      const y = Math.floor((e.clientY - rect.top) * (canvas.height / rect.height));
+      const px = context.getImageData(x, y, 1, 1).data;
+      trackColorRGB = [px[0], px[1], px[2]];
+      colorSwatch.style.background = `rgb(${px[0]}, ${px[1]}, ${px[2]})`;
+      colorHex.textContent = "#" + px[0].toString(16).padStart(2,'0') + px[1].toString(16).padStart(2,'0') + px[2].toString(16).padStart(2,'0');
+      isTrackingColor = true;
+    });
+    if (colorTol) colorTol.addEventListener("input", () => { colorTolVal.textContent = colorTol.value; });
+
+    // Optical Flow
+    const ofSens = document.querySelector("#ofSens");
+    const ofSensVal = document.querySelector("#ofSensVal");
+    if (ofSens) ofSens.addEventListener("input", () => { ofSensVal.textContent = ofSens.value; });
+    let ofPrevGray = null;
+
+    // QR Code
+    const qrResult = document.querySelector("#qrResult");
+    let barcodeDetector = null;
+    if ("BarcodeDetector" in window) {
+      barcodeDetector = new BarcodeDetector({ formats: ["qr_code", "ean_13", "code_128", "code_39"] });
+    }
+
+    // Novos Modelos AI (Background, Face, Hand)
+    let bgSegmenter = null, isBgLoading = false, bgError = "";
+    let faceDetector = null, isFaceLoading = false, faceError = "";
+    let handDetector = null, isHandLoading = false, handError = "";
+
+    // Variáveis do Detector de Objetos (COCO-SSD)
+    let objDetector = null;
+    let isObjLoading = false;
+    let objLastTime = performance.now();
+    let objError = "";
+    let trackedObjects = [];
+    let objTrackIdCount = 0;
+
+    // Helper para exibir mensagens de erro na barra inferior
+    function showError(msg) {
+      errorBox.textContent = msg;
+      errorBox.style.display = msg ? "block" : "none";
+    }
+
+    const COCO_CLASSES_PT = {
+      "person": "Pessoa", "bicycle": "Bicicleta", "car": "Carro", "motorcycle": "Moto",
+      "airplane": "Avião", "bus": "Ônibus", "train": "Trem", "truck": "Caminhão",
+      "boat": "Barco", "traffic light": "Semáforo", "fire hydrant": "Hidrante",
+      "stop sign": "Placa de Pare", "parking meter": "Parquímetro", "bench": "Banco",
+      "bird": "Pássaro", "cat": "Gato", "dog": "Cachorro", "horse": "Cavalo",
+      "sheep": "Ovelha", "cow": "Vaca", "elephant": "Elefante", "bear": "Urso",
+      "zebra": "Zebra", "giraffe": "Girafa", "backpack": "Mochila", "umbrella": "Guarda-chuva",
+      "handbag": "Bolsa", "tie": "Gravata", "suitcase": "Mala", "frisbee": "Frisbee",
+      "skis": "Esquis", "snowboard": "Snowboard", "sports ball": "Bola esportiva", "kite": "Pipa",
+      "baseball bat": "Taco de beisebol", "baseball glove": "Luva de beisebol",
+      "skateboard": "Skate", "surfboard": "Prancha de surfe", "tennis racket": "Raquete de tênis",
+      "bottle": "Garrafa", "wine glass": "Taça de vinho", "cup": "Xícara/Copo",
+      "fork": "Garfo", "knife": "Faca", "spoon": "Colher", "bowl": "Tigela",
+      "banana": "Banana", "apple": "Maçã", "sandwich": "Sanduíche", "orange": "Laranja",
+      "broccoli": "Brócolis", "carrot": "Cenoura", "hot dog": "Cachorro-quente",
+      "pizza": "Pizza", "donut": "Donut", "cake": "Bolo", "chair": "Cadeira",
+      "couch": "Sofá", "potted plant": "Planta de vaso", "bed": "Cama",
+      "dining table": "Mesa de jantar", "toilet": "Vaso sanitário", "tv": "TV",
+      "laptop": "Notebook", "mouse": "Mouse", "remote": "Controle remoto",
+      "keyboard": "Teclado", "cell phone": "Celular", "microwave": "Micro-ondas",
+      "oven": "Forno", "toaster": "Torradeira", "sink": "Pia", "refrigerator": "Geladeira",
+      "book": "Livro", "clock": "Relógio", "vase": "Vaso", "scissors": "Tesoura",
+      "teddy bear": "Urso de pelúcia", "hair drier": "Secador de cabelo", "toothbrush": "Escova de dentes"
+    };
+
+    function calculateIoU(box1, box2) {
+      const [x1, y1, w1, h1] = box1;
+      const [x2, y2, w2, h2] = box2;
+      const xA = Math.max(x1, x2);
+      const yA = Math.max(y1, y2);
+      const xB = Math.min(x1 + w1, x2 + w2);
+      const yB = Math.min(y1 + h1, y2 + h2);
+      const interArea = Math.max(0, xB - xA) * Math.max(0, yB - yA);
+      if (interArea === 0) return 0;
+      return interArea / (w1 * h1 + w2 * h2 - interArea);
+    }
+    
+    // canvas auxiliares para a comparação 2x2
+    const tmpCanvas = document.createElement("canvas");
+    const tmpCtx = tmpCanvas.getContext("2d", { willReadFrequently: true });
+    const srcCanvas = document.createElement("canvas");
+    const srcCtx = srcCanvas.getContext("2d", { willReadFrequently: true });
+
+    // ---- Análise espectral (FFT 2D) ----
+    let FFT_N = 256;                         // potência de 2: bloco de análise (ajustável)
+    const grabCanvas = document.createElement("canvas");
+    grabCanvas.width = FFT_N; grabCanvas.height = FFT_N;
+    let grabCtx = grabCanvas.getContext("2d", { willReadFrequently: true });
+    const spectroHistory = [];               // histórico de perfis radiais (espectrograma)
+    const SPECTRO_COLS = 256;
+    let fftLastTime = performance.now();
+
+    // ---------------- Presets de kernel ----------------
+    const PRESETS = {
+      identity:  { k: [0,0,0, 0,1,0, 0,0,0], div: 1, bias: 0, name: "Identidade" },
+      box:       { k: [1,1,1, 1,1,1, 1,1,1], div: 9, bias: 0, name: "Média 3×3" },
+      gauss:     { k: [1,2,1, 2,4,2, 1,2,1], div: 16, bias: 0, name: "Gaussiano 3×3" },
+      sharpen:   { k: [0,-1,0, -1,5,-1, 0,-1,0], div: 1, bias: 0, name: "Sharpen" },
+      sobelX:    { k: [-1,0,1, -2,0,2, -1,0,1], div: 1, bias: 128, name: "Sobel X" },
+      sobelY:    { k: [-1,-2,-1, 0,0,0, 1,2,1], div: 1, bias: 128, name: "Sobel Y" },
+      laplacian: { k: [0,1,0, 1,-4,1, 0,1,0], div: 1, bias: 128, name: "Laplaciano" },
+      emboss:    { k: [-2,-1,0, -1,1,1, 0,1,2], div: 1, bias: 128, name: "Emboss" }
+    };
+
+    function buildKernelGrid(values) {
+      kernelGrid.innerHTML = "";
+      for (let i = 0; i < 9; i++) {
+        const cell = document.createElement("input");
+        cell.type = "number";
+        cell.step = "1";
+        cell.value = values[i];
+        cell.dataset.index = i;
+        kernelGrid.appendChild(cell);
+      }
+    }
+
+    function loadPreset(name) {
+      const p = PRESETS[name];
+      buildKernelGrid(p.k);
+      kernelDivisor.value = p.div;
+      kernelBias.value = p.bias;
+      kernelName.textContent = "— " + p.name;
+    }
+
+    function readKernel() {
+      const cells = [...kernelGrid.querySelectorAll("input")];
+      return cells.map((c) => Number(c.value) || 0);
+    }
+
+    // ---------------- Núcleo DSP ----------------
+
+    // Extrai luminância (Rec. 601) num Float32Array de tamanho W*H
+    function toLuma(data, width, height) {
+      const luma = new Float32Array(width * height);
+      for (let i = 0, p = 0; i < data.length; i += 4, p++) {
+        luma[p] = data[i] * 0.299 + data[i + 1] * 0.587 + data[i + 2] * 0.114;
+      }
+      return luma;
+    }
+
+    // Escreve um Float32Array de luminância de volta no ImageData (cinza)
+    function writeLuma(data, luma) {
+      for (let i = 0, p = 0; i < data.length; i += 4, p++) {
+        const v = luma[p] < 0 ? 0 : luma[p] > 255 ? 255 : luma[p];
+        data[i] = data[i + 1] = data[i + 2] = v;
+        data[i + 3] = 255; // CORREÇÃO: Define opacidade máxima para evitar transparência no 2x2
+      }
+    }
+
+    // Convolução 2D genérica NxN com clamp nas bordas (replicação)
+    function convolve(luma, width, height, kernel, kSize, divisor, bias) {
+      const out = new Float32Array(luma.length);
+      const half = (kSize - 1) >> 1;
+      const d = divisor === 0 ? 1 : divisor;
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          let acc = 0;
+          for (let ky = 0; ky < kSize; ky++) {
+            for (let kx = 0; kx < kSize; kx++) {
+              let sy = y + ky - half;
+              let sx = x + kx - half;
+              if (sy < 0) sy = 0; else if (sy >= height) sy = height - 1;
+              if (sx < 0) sx = 0; else if (sx >= width) sx = width - 1;
+              acc += luma[sy * width + sx] * kernel[ky * kSize + kx];
+            }
+          }
+          out[y * width + x] = acc / d + bias;
+        }
+      }
+      return out;
+    }
+
+    // Convolução Gaussiana separável (1D horizontal + 1D vertical) — O(N·k)
+    function gaussianBlur(luma, width, height, sigmaVal) {
+      const radius = Math.max(1, Math.ceil(sigmaVal * 3));
+      const size = radius * 2 + 1;
+      const kernel = new Float32Array(size);
+      let sum = 0;
+      for (let i = 0; i < size; i++) {
+        const x = i - radius;
+        kernel[i] = Math.exp(-(x * x) / (2 * sigmaVal * sigmaVal));
+        sum += kernel[i];
+      }
+      for (let i = 0; i < size; i++) kernel[i] /= sum;
+
+      // passada horizontal
+      const tmp = new Float32Array(luma.length);
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          let acc = 0;
+          for (let k = -radius; k <= radius; k++) {
+            let sx = x + k;
+            if (sx < 0) sx = 0; else if (sx >= width) sx = width - 1;
+            acc += luma[y * width + sx] * kernel[k + radius];
+          }
+          tmp[y * width + x] = acc;
+        }
+      }
+      // passada vertical
+      const out = new Float32Array(luma.length);
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          let acc = 0;
+          for (let k = -radius; k <= radius; k++) {
+            let sy = y + k;
+            if (sy < 0) sy = 0; else if (sy >= height) sy = height - 1;
+            acc += tmp[sy * width + x] * kernel[k + radius];
+          }
+          out[y * width + x] = acc;
+        }
+      }
+      return out;
+    }
+
+    // ---------------- Catálogo unificado de filtros (luma -> luma) ----------------
+    const FILTERS = {
+      original:  { label: "Original",        fn: (l) => l },
+      gray:      { label: "Escala de cinza", fn: (l) => l },
+      box:       { label: "Blur média 3×3",  fn: (l,w,h) => convolve(l,w,h,[1,1,1,1,1,1,1,1,1],3,9,0) },
+      gauss:     { label: "Blur gaussiano",  fn: (l,w,h) => convolve(l,w,h,[1,2,1,2,4,2,1,2,1],3,16,0) },
+      sharpen:   { label: "Sharpen",         fn: (l,w,h) => convolve(l,w,h,[0,-1,0,-1,5,-1,0,-1,0],3,1,0) },
+      sobelX:    { label: "Sobel X",         fn: (l,w,h) => convolve(l,w,h,[-1,0,1,-2,0,2,-1,0,1],3,1,128) },
+      sobelY:    { label: "Sobel Y",         fn: (l,w,h) => convolve(l,w,h,[-1,-2,-1,0,0,0,1,2,1],3,1,128) },
+      sobelMag:  { label: "Sobel |∇|",       fn: (l,w,h) => sobelMagnitude(l,w,h) },
+      laplacian: { label: "Laplaciano",      fn: (l,w,h) => convolve(l,w,h,[0,1,0,1,-4,1,0,1,0],3,1,128) },
+      emboss:    { label: "Emboss",          fn: (l,w,h) => convolve(l,w,h,[-2,-1,0,-1,1,1,0,1,2],3,1,128) },
+      lowpass:   { label: "Passa-baixa σ2",  fn: (l,w,h) => gaussianBlur(l,w,h,2) },
+      highpass:  { label: "Passa-alta σ2",   fn: (l,w,h) => { const lp=gaussianBlur(l,w,h,2); const o=new Float32Array(l.length); for(let i=0;i<l.length;i++) o[i]=(l[i]-lp[i])+128; return o; } },
+      threshold: { label: "Limiar (128)",    fn: (l) => { const o=new Float32Array(l.length); for(let i=0;i<l.length;i++) o[i]=l[i]>128?255:0; return o; } },
+      invert:    { label: "Negativo",        fn: (l) => { const o=new Float32Array(l.length); for(let i=0;i<l.length;i++) o[i]=255-l[i]; return o; } }
+    };
+
+    function sobelMagnitude(luma, width, height) {
+      const gx = convolve(luma, width, height, [-1,0,1,-2,0,2,-1,0,1], 3, 1, 0);
+      const gy = convolve(luma, width, height, [-1,-2,-1,0,0,0,1,2,1], 3, 1, 0);
+      const out = new Float32Array(luma.length);
+      for (let i = 0; i < luma.length; i++) {
+        out[i] = Math.min(255, Math.hypot(gx[i], gy[i]));
+      }
+      return out;
+    }
+
+    // ---------------- Pipeline por aba ----------------
+    function applySpatial(imageData) {
+      const { data, width, height } = imageData;
+      const luma = toLuma(data, width, height);
+      const kernel = readKernel();
+      const result = convolve(luma, width, height, kernel, 3,
+        Number(kernelDivisor.value), Number(kernelBias.value));
+      writeLuma(data, result);
+    }
+
+    function applyTemporal(imageData) {
+      const { data, width, height } = imageData;
+      const mode = temporalMode.value;
+      if (mode === "none") { prevFrame = null; return; }
+
+      const luma = toLuma(data, width, height);
+
+      if (!prevFrame || prevFrame.length !== luma.length) {
+        prevFrame = luma.slice();
+        writeLuma(data, luma);
+        return;
+      }
+
+      const out = new Float32Array(luma.length);
+      if (mode === "average") {
+        const a = Number(temporalParam.value);
+        for (let i = 0; i < luma.length; i++) {
+          out[i] = a * luma[i] + (1 - a) * prevFrame[i];
+          prevFrame[i] = out[i];
+        }
+      } else {
+        const gain = 1 + (1 - Number(temporalParam.value)) * 6;
+        for (let i = 0; i < luma.length; i++) {
+          out[i] = Math.min(255, Math.abs(luma[i] - prevFrame[i]) * gain);
+        }
+        prevFrame = luma.slice();
+      }
+      writeLuma(data, out);
+    }
+
+    function applyFrequency(imageData) {
+      const { data, width, height } = imageData;
+      const mode = freqMode.value;
+      if (mode === "none") return;
+
+      const luma = toLuma(data, width, height);
+      const lp = gaussianBlur(luma, width, height, Number(sigma.value));
+
+      if (mode === "lowpass") {
+        writeLuma(data, lp);
+      } else {
+        const out = new Float32Array(luma.length);
+        for (let i = 0; i < luma.length; i++) out[i] = (luma[i] - lp[i]) + 128;
+        writeLuma(data, out);
+      }
+    }
+
+    // ---------------- Comparação 2x2 ----------------
+    function drawLabel(text, ox, oy) {
+      context.font = "600 16px Inter, sans-serif";
+      const pad = 6, w = context.measureText(text).width + pad * 2;
+      context.fillStyle = "rgba(9,13,24,0.78)";
+      context.fillRect(ox + 8, oy + 8, w, 26);
+      context.fillStyle = "#87f4d3";
+      context.fillText(text, ox + 8 + pad, oy + 26);
+    }
+
+    function renderQuadrant(srcLuma, width, height, filterKey, ox, oy, qW, qH) {
+      const filter = FILTERS[filterKey] || FILTERS.original;
+      const result = filter.fn(srcLuma, width, height);
+      tmpCanvas.width = width; tmpCanvas.height = height;
+      const img = tmpCtx.createImageData(width, height);
+      writeLuma(img.data, result);
+      tmpCtx.putImageData(img, 0, 0);
+      context.drawImage(tmpCanvas, ox, oy, qW, qH);
+      drawLabel(filter.label, ox, oy);
+    }
+
+    function applyCompare() {
+      const qW = canvas.width / 2, qH = canvas.height / 2;
+      const pW = Math.min(480, canvas.width);
+      const pH = Math.max(1, Math.round(pW * canvas.height / canvas.width));
+      srcCanvas.width = pW; srcCanvas.height = pH;
+      if (MIRROR) {
+        srcCtx.save(); srcCtx.translate(pW, 0); srcCtx.scale(-1, 1);
+        srcCtx.drawImage(video, 0, 0, pW, pH);
+        srcCtx.restore();
+      } else {
+        srcCtx.drawImage(video, 0, 0, pW, pH);
+      }
+      const full = srcCtx.getImageData(0, 0, pW, pH);
+      const luma = toLuma(full.data, pW, pH);
+
+      context.clearRect(0, 0, canvas.width, canvas.height);
+      drawVideoMirrored(qW, qH);
+      drawLabel("Original", 0, 0);
+      renderQuadrant(luma, pW, pH, cmpTR.value, qW, 0, qW, qH);
+      renderQuadrant(luma, pW, pH, cmpBL.value, 0, qH, qW, qH);
+      renderQuadrant(luma, pW, pH, cmpBR.value, qW, qH, qW, qH);
+
+      context.strokeStyle = "#2c3b5d";
+      context.lineWidth = 2;
+      context.beginPath();
+      context.moveTo(qW, 0); context.lineTo(qW, canvas.height);
+      context.moveTo(0, qH); context.lineTo(canvas.width, qH);
+      context.stroke();
+    }
+
+    // ---------------- Carregamento do Detector de IA (MoveNet) ----------------
+let detectorError = "";   // mensagem de falha, se houver
+    
+    async function initPoseDetection() {
+      if (detector || isDetectorLoading) return;
+      isDetectorLoading = true;
+      try {
+        await tf.ready(); // garante backend WebGL pronto antes de criar o detector
+        
+        const model = poseDetection.SupportedModels.MoveNet;
+        
+        // Sem o modelUrl, ele baixa os pesos do Google de forma automática e permitida pelo navegador
+        const detectorConfig = {
+          modelType: poseDetection.movenet.modelType.SINGLEPOSE_LIGHTNING
+        };
+        
+        detector = await poseDetection.createDetector(model, detectorConfig);
+        detectorError = "";
+        console.log("MoveNet carregado via internet com sucesso.");
+      } catch (err) {
+        console.error("Erro no carregamento do MoveNet:", err);
+        detectorError = err.message || String(err);
+        errorBox.textContent = "Erro ao carregar modelo de IA: " + detectorError;
+      } finally {
+        isDetectorLoading = false;
+      }
+    }
+
+    async function initObjectDetection() {
+      if (objDetector || isObjLoading) return;
+      isObjLoading = true;
+      try {
+        await tf.ready();
+        // Utilizando o backbone mobilenet_v2 para maior precisão
+        objDetector = await cocoSsd.load({ base: "mobilenet_v2" });
+        objError = "";
+        console.log("COCO-SSD carregado via internet com sucesso.");
+        
+        // Elementos de UI da aba de objetos inicializados aqui, pois o painel precisa existir
+        document.querySelector("#objConf").addEventListener("input", (e) => {
+          document.querySelector("#objConfVal").textContent = Math.round(Number(e.target.value) * 100) + "%";
+        });
+      } catch (err) {
+        console.error("Erro no carregamento do COCO-SSD:", err);
+        objError = err.message || String(err);
+        errorBox.textContent = "Erro ao carregar modelo COCO-SSD: " + objError;
+      } finally {
+        isObjLoading = false;
+      }
+    }
+
+    function drawObjects(predictions) {
+      const minConf = Number(document.querySelector("#objConf").value);
+      const alpha = 0.4; // Fator de suavização
+      
+      const validPreds = predictions.filter(p => p.score >= minConf);
+      const currentFrameObjects = [];
+      const unassignedPreds = [...validPreds];
+
+      // 1. Associa objetos rastreados com as novas detecções via IoU
+      trackedObjects.forEach(tracked => {
+        let bestIoU = 0;
+        let bestIdx = -1;
+        
+        for (let i = 0; i < unassignedPreds.length; i++) {
+          const pred = unassignedPreds[i];
+          if (pred.class !== tracked.class) continue;
+          
+          const iou = calculateIoU(tracked.bbox, pred.bbox);
+          if (iou > bestIoU) {
+            bestIoU = iou;
+            bestIdx = i;
+          }
+        }
+
+        if (bestIoU > 0.3) {
+          const pred = unassignedPreds[bestIdx];
+          tracked.bbox[0] = alpha * pred.bbox[0] + (1 - alpha) * tracked.bbox[0];
+          tracked.bbox[1] = alpha * pred.bbox[1] + (1 - alpha) * tracked.bbox[1];
+          tracked.bbox[2] = alpha * pred.bbox[2] + (1 - alpha) * tracked.bbox[2];
+          tracked.bbox[3] = alpha * pred.bbox[3] + (1 - alpha) * tracked.bbox[3];
+          tracked.score = alpha * pred.score + (1 - alpha) * tracked.score;
+          tracked.framesMissing = 0;
+          currentFrameObjects.push(tracked);
+          unassignedPreds.splice(bestIdx, 1);
+        } else {
+          tracked.framesMissing++;
+          if (tracked.framesMissing < 5) {
+             currentFrameObjects.push(tracked);
+          }
+        }
+      });
+
+      unassignedPreds.forEach(pred => {
+        currentFrameObjects.push({
+          id: objTrackIdCount++,
+          class: pred.class,
+          bbox: [...pred.bbox],
+          score: pred.score,
+          framesMissing: 0
+        });
+      });
+
+      trackedObjects = currentFrameObjects;
+
+      let count = 0;
+      trackedObjects.forEach(tracked => {
+        count++;
+        const [x, y, width, height] = tracked.bbox;
+        const dx = MIRROR ? (canvas.width - (x + width)) : x;   // espelha a caixa
+        const classNamePT = COCO_CLASSES_PT[tracked.class] || tracked.class;
+        const opacity = 1 - (tracked.framesMissing / 5);
+        
+        context.globalAlpha = opacity;
+        context.strokeStyle = "#53cdb2"; context.lineWidth = 3; context.strokeRect(dx, y, width, height);
+        context.fillStyle = "rgba(19, 59, 53, 0.85)"; context.fillRect(dx, y - 24, width, 24);
+        context.fillStyle = "#87f4d3"; context.font = "bold 14px Inter, sans-serif";
+        context.fillText(`${classNamePT} (${Math.round(tracked.score * 100)}%)`, dx + 4, y - 6);
+        context.globalAlpha = 1.0;
+      });
+
+      const objAlerts = document.querySelector("#objAlerts");
+      objAlerts.style.display = "flex";
+      document.querySelector("#objCount").textContent = count;
+      const now = performance.now();
+      document.querySelector("#objFps").textContent = (1000 / (now - objLastTime)).toFixed(0);
+      objLastTime = now;
+    }
+
+    // --- Lógicas Clássicas Avançadas ---
+    function applyHistogram(imageData) {
+      const { data, width, height } = imageData;
+      const hist = new Uint32Array(256);
+      for (let i = 0; i < data.length; i += 4) {
+        const luma = Math.round(data[i]*0.299 + data[i+1]*0.587 + data[i+2]*0.114);
+        hist[luma]++;
+      }
+      
+      if (isEqualizing) {
+        const cdf = new Uint32Array(256);
+        cdf[0] = hist[0];
+        let minCdf = cdf[0];
+        for (let i = 1; i < 256; i++) {
+          cdf[i] = cdf[i-1] + hist[i];
+          if (hist[i] > 0 && minCdf === 0) minCdf = cdf[i];
+        }
+        const total = width * height;
+        const eqMap = new Uint8Array(256);
+        for (let i = 0; i < 256; i++) {
+          eqMap[i] = Math.round(((cdf[i] - minCdf) / (total - minCdf)) * 255);
+        }
+        for (let i = 0; i < data.length; i += 4) {
+          const luma = Math.round(data[i]*0.299 + data[i+1]*0.587 + data[i+2]*0.114);
+          data[i] = data[i+1] = data[i+2] = eqMap[luma];
+        }
+      }
+      
+      if (histCtx) {
+        histCtx.clearRect(0, 0, 1024, 256);
+        let maxCount = 0;
+        for (let i = 0; i < 256; i++) if (hist[i] > maxCount) maxCount = hist[i];
+        histCtx.fillStyle = "#87f4d3";
+        for (let i = 0; i < 256; i++) {
+          const h = (hist[i] / maxCount) * 250;
+          histCtx.fillRect(i * 4, 256 - h, 3, h);
+        }
+      }
+    }
+
+    function applyColorTracking(imageData) {
+      if (!isTrackingColor) return false;
+      const { data, width, height } = imageData;
+      const tol = Number(colorTol.value);
+      const [rT, gT, bT] = trackColorRGB;
+      let sumX = 0, sumY = 0, count = 0;
+      let minX = width, maxX = 0, minY = height, maxY = 0;
+      
+      for (let y = 0; y < height; y += 4) {
+        for (let x = 0; x < width; x += 4) {
+          const i = (y * width + x) * 4;
+          const dist = Math.abs(data[i] - rT) + Math.abs(data[i+1] - gT) + Math.abs(data[i+2] - bT);
+          if (dist < tol * 3) {
+            sumX += x; sumY += y; count++;
+            if (x < minX) minX = x; if (x > maxX) maxX = x;
+            if (y < minY) minY = y; if (y > maxY) maxY = y;
+            data[i] = 255; data[i+1] = 0; data[i+2] = 255;
+          }
+        }
+      }
+      if (count > 10) {
+        context.putImageData(imageData, 0, 0);
+        context.strokeStyle = "#87f4d3"; context.lineWidth = 3;
+        context.strokeRect(minX, minY, maxX - minX, maxY - minY);
+        context.beginPath(); context.arc(sumX/count, sumY/count, 5, 0, 2*Math.PI);
+        context.fillStyle = "red"; context.fill();
+        return true; 
+      }
+      return false;
+    }
+
+    function applyOpticalFlow(imageData) {
+      const { data, width, height } = imageData;
+      const luma = toLuma(data, width, height);
+      if (!ofPrevGray || ofPrevGray.length !== luma.length) {
+        ofPrevGray = luma.slice();
+        return false;
+      }
+      const sens = Number(ofSens.value);
+      const step = 16;
+      context.putImageData(imageData, 0, 0);
+      context.strokeStyle = "#87f4d3"; context.lineWidth = 2; context.beginPath();
+      
+      for (let y = step; y < height - step; y += step) {
+        for (let x = step; x < width - step; x += step) {
+          const idx = y * width + x;
+          const diff = luma[idx] - ofPrevGray[idx];
+          if (Math.abs(diff) > sens * 5) {
+            const gx = (luma[idx+1] - luma[idx-1]) / 2;
+            const gy = (luma[idx+width] - luma[idx-width]) / 2;
+            const mag = gx*gx + gy*gy;
+            if (mag > 0) {
+              const vx = (diff * gx) / mag;
+              const vy = (diff * gy) / mag;
+              if (Math.abs(vx) < step && Math.abs(vy) < step) {
+                context.moveTo(x, y); context.lineTo(x + vx*5, y + vy*5);
+              }
+            }
+          }
+        }
+      }
+      context.stroke();
+      ofPrevGray = luma.slice();
+      return true;
+    }
+
+    // --- IAs Adicionais ---
+    async function initBackground() {
+      if (bgSegmenter || isBgLoading) return;
+      isBgLoading = true;
+      try {
+        await tf.ready();
+        const model = bodySegmentation.SupportedModels.MediaPipeSelfieSegmentation;
+        bgSegmenter = await bodySegmentation.createSegmenter(model, { runtime: 'tfjs' });
+        bgError = "";
+        console.log("Body Segmentation carregado.");
+      } catch (e) { bgError = e.message; } finally { isBgLoading = false; }
+    }
+
+    async function initFace() {
+      if (faceDetector || isFaceLoading) return;
+      isFaceLoading = true;
+      try {
+        await tf.ready();
+        const model = faceLandmarksDetection.SupportedModels.MediaPipeFaceMesh;
+        faceDetector = await faceLandmarksDetection.createDetector(model, {
+          runtime: 'mediapipe',
+          solutionPath: 'https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh@0.4',
+          refineLandmarks: true,
+          maxFaces: 1
+        });
+        faceError = "";
+        console.log("Face Mesh carregado.");
+      } catch (e) { faceError = e.message; } finally { isFaceLoading = false; }
+    }
+
+    async function initHand() {
+      if (handDetector || isHandLoading) return;
+      isHandLoading = true;
+      try {
+        await tf.ready();
+        const model = handPoseDetection.SupportedModels.MediaPipeHands;
+        handDetector = await handPoseDetection.createDetector(model, {
+          runtime: 'mediapipe',
+          solutionPath: 'https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4',
+          modelType: 'full',
+          maxHands: 2
+        });
+        handError = "";
+        console.log("Hand Pose carregado.");
+      } catch (e) { handError = e.message; } finally { isHandLoading = false; }
+    }
+
+    // ---- Tela de status reutilizável (carregando / erro) para as abas de IA ----
+    function drawAIStatus(loadingMsg, errMsg) {
+      context.fillStyle = "rgba(9, 13, 24, 0.9)";
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.textAlign = "center";
+      if (errMsg) {
+        context.fillStyle = "#ff9d9d";
+        context.font = "600 17px Inter, sans-serif";
+        context.fillText("Falha ao carregar a IA:", canvas.width / 2, canvas.height / 2 - 14);
+        context.fillStyle = "#edf2ff";
+        context.font = "400 14px Inter, sans-serif";
+        const words = errMsg.split(" ");
+        let line = "", y = canvas.height / 2 + 12;
+        for (const word of words) {
+          if (context.measureText(line + word).width > canvas.width * 0.8) {
+            context.fillText(line, canvas.width / 2, y); line = ""; y += 20;
+          }
+          line += word + " ";
+        }
+        context.fillText(line, canvas.width / 2, y);
+      } else {
+        context.fillStyle = "#87f4d3";
+        context.font = "600 18px Inter, sans-serif";
+        context.fillText(loadingMsg, canvas.width / 2, canvas.height / 2);
+      }
+      context.textAlign = "start";
+    }
+
+    // ---- Segmentação de fundo (Body Segmentation) ----
+    async function renderBackground() {
+      const segmentation = await bgSegmenter.segmentPeople(video);
+      const mode = document.querySelector("#bgMode").value;
+      
+      context.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const frame = context.getImageData(0, 0, canvas.width, canvas.height);
+
+      if (!segmentation || segmentation.length === 0) {
+        // Nenhuma pessoa detectada: o quadro inteiro é considerado fundo
+        if (mode === "blur") {
+          const blurred = document.createElement("canvas");
+          blurred.width = canvas.width; blurred.height = canvas.height;
+          const bctx = blurred.getContext("2d");
+          bctx.filter = "blur(8px)";
+          bctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+          const blurData = bctx.getImageData(0, 0, canvas.width, canvas.height);
+          for (let i = 0; i < frame.data.length; i += 4) {
+            frame.data[i] = blurData.data[i];
+            frame.data[i + 1] = blurData.data[i + 1];
+            frame.data[i + 2] = blurData.data[i + 2];
+          }
+        } else {
+          const bg = mode === "green" ? [0, 177, 64] : [9, 13, 24];
+          for (let i = 0; i < frame.data.length; i += 4) {
+            frame.data[i] = bg[0];
+            frame.data[i + 1] = bg[1];
+            frame.data[i + 2] = bg[2];
+          }
+        }
+      } else {
+        // Máscara binária: pessoa (1) vs fundo (0)
+        const mask = await bodySegmentation.toBinaryMask(
+          segmentation,
+          { r: 0, g: 0, b: 0, a: 0 },      // pessoa = transparente (mantém original)
+          { r: 0, g: 0, b: 0, a: 255 }     // fundo = opaco (será substituído)
+        );
+
+        if (mode === "blur") {
+          const blurred = document.createElement("canvas");
+          blurred.width = canvas.width; blurred.height = canvas.height;
+          const bctx = blurred.getContext("2d");
+          bctx.filter = "blur(8px)";
+          bctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+          const blurData = bctx.getImageData(0, 0, canvas.width, canvas.height);
+          for (let i = 0; i < mask.data.length; i += 4) {
+            if (mask.data[i + 3] === 255) { // fundo
+              frame.data[i] = blurData.data[i];
+              frame.data[i + 1] = blurData.data[i + 1];
+              frame.data[i + 2] = blurData.data[i + 2];
+            }
+          }
+        } else {
+          const bg = mode === "green" ? [0, 177, 64] : [9, 13, 24];
+          for (let i = 0; i < mask.data.length; i += 4) {
+            if (mask.data[i + 3] === 255) { // fundo
+              frame.data[i] = bg[0];
+              frame.data[i + 1] = bg[1];
+              frame.data[i + 2] = bg[2];
+            }
+          }
+        }
+      }
+      // resultado final, espelhado para manter o efeito espelho consistente
+      if (MIRROR) {
+        tmpCanvas.width = canvas.width; tmpCanvas.height = canvas.height;
+        tmpCtx.putImageData(frame, 0, 0);
+        context.save();
+        context.translate(canvas.width, 0);
+        context.scale(-1, 1);
+        context.drawImage(tmpCanvas, 0, 0);
+        context.restore();
+      } else {
+        context.putImageData(frame, 0, 0);
+      }
+    }
+
+    // ---- Malha facial (Face Landmarks) ----
+    async function renderFace(doInfer) {
+      if (doInfer || !lastFaces) {
+        lastFaces = await faceDetector.estimateFaces(video);
+      }
+      const faces = lastFaces || [];
+      drawVideoMirrored(canvas.width, canvas.height);
+      context.fillStyle = "#53cdb2";
+      for (const face of faces) {
+        for (const kp of face.keypoints) {
+          context.beginPath();
+          context.arc(mx(kp.x), kp.y, 1.5, 0, 2 * Math.PI);
+          context.fill();
+        }
+      }
+      if (faces.length) {
+        context.fillStyle = "rgba(9,13,24,0.8)";
+        context.fillRect(12, 44, 230, 30);
+        context.fillStyle = "#87f4d3";
+        context.font = "700 16px Inter, sans-serif";
+        context.fillText(faces.length + " rosto(s) · 468 pontos", 22, 64);
+      }
+    }
+
+    // ---- Rastreamento de mãos (Hand Pose) ----
+    const HAND_CONNECTIONS = [
+      [0,1],[1,2],[2,3],[3,4],          // polegar
+      [0,5],[5,6],[6,7],[7,8],          // indicador
+      [5,9],[9,10],[10,11],[11,12],     // médio
+      [9,13],[13,14],[14,15],[15,16],   // anelar
+      [13,17],[17,18],[18,19],[19,20],  // mindinho
+      [0,17]                            // base da palma
+    ];
+    async function renderHand(doInfer) {
+      if (doInfer || !lastHands) {
+        lastHands = await handDetector.estimateHands(video);
+      }
+      const hands = lastHands || [];
+      drawVideoMirrored(canvas.width, canvas.height);
+      for (const hand of hands) {
+        const kp = hand.keypoints;
+        context.strokeStyle = "#53cdb2"; context.lineWidth = 3;
+        for (const [a, b] of HAND_CONNECTIONS) {
+          context.beginPath();
+          context.moveTo(mx(kp[a].x), kp[a].y);
+          context.lineTo(mx(kp[b].x), kp[b].y);
+          context.stroke();
+        }
+        context.fillStyle = "#ff9d9d";
+        for (const p of kp) {
+          context.beginPath();
+          context.arc(mx(p.x), p.y, 4, 0, 2 * Math.PI);
+          context.fill();
+        }
+        // rótulo da mão. Como a imagem está espelhada, a mão física esquerda aparece à esquerda:
+        // invertemos o rótulo para corresponder à percepção do usuário no espelho.
+        const label = hand.handedness === "Left" ? "Direita" : "Esquerda";
+        context.fillStyle = "#87f4d3"; context.font = "700 16px Inter, sans-serif";
+        context.fillText(label, mx(kp[0].x), kp[0].y + 24);
+      }
+    }
+
+    // Desenha as articulações e conexões inferidas pela IA, com suavização temporal
+    // Mapa de índices MoveNet: 0 nariz,1 olhoE,2 olhoD,3 orelhaE,4 orelhaD,
+    // 5 ombroE,6 ombroD,7 cotoveloE,8 cotoveloD,9 pulsoE,10 pulsoD,
+    // 11 quadrilE,12 quadrilD,13 joelhoE,14 joelhoD,15 tornozeloE,16 tornozeloD
+    const labelMap = {
+      nose: "Nariz", left_eye: "Olho E", right_eye: "Olho D",
+      left_ear: "Orelha E", right_ear: "Orelha D",
+      left_shoulder: "Ombro E", right_shoulder: "Ombro D",
+      left_elbow: "Cotovelo E", right_elbow: "Cotovelo D",
+      left_wrist: "Pulso E", right_wrist: "Pulso D",
+      left_hip: "Quadril E", right_hip: "Quadril D",
+      left_knee: "Joelho E", right_knee: "Joelho D",
+      left_ankle: "Tornozelo E", right_ankle: "Tornozelo D"
+    };
+
+    // Limiares de histerese: aparece só acima de ON, some só abaixo de OFF.
+    const SCORE_ON = 0.35, SCORE_OFF = 0.20;
+
+    function drawPose(pose) {
+      const raw = pose.keypoints;
+      const a = Number(poseAlpha.value);   // α da suavização (EMA)
+
+      // ---- Suavização temporal por keypoint: y[n] = α·x[n] + (1−α)·y[n−1] ----
+      // Suaviza posição E confiança; histerese decide se o ponto está "visível".
+      for (let i = 0; i < raw.length; i++) {
+        const kp = raw[i];
+        let s = smoothKp[i];
+        if (!s) {
+          // primeira observação deste ponto
+          s = { x: kp.x, y: kp.y, score: kp.score, visible: kp.score > SCORE_ON };
+          smoothKp[i] = s;
+        } else {
+          // só puxa a posição em direção à leitura quando ela tem alguma confiança,
+          // evitando que coordenadas-lixo de frames ruins arrastem o ponto
+          if (kp.score > SCORE_OFF) {
+            s.x = a * kp.x + (1 - a) * s.x;
+            s.y = a * kp.y + (1 - a) * s.y;
+          }
+          s.score = a * kp.score + (1 - a) * s.score;   // confiança suavizada
+          // histerese: liga acima de ON, desliga abaixo de OFF, no meio mantém
+          if (s.score > SCORE_ON) s.visible = true;
+          else if (s.score < SCORE_OFF) s.visible = false;
+        }
+        s.name = kp.name;
+      }
+
+      // ---- 1. Esqueleto (conexões), com opacidade proporcional à confiança ----
+      context.lineWidth = 4;
+      MOVENET_PAIRS.forEach(([i, j]) => {
+        const s1 = smoothKp[i], s2 = smoothKp[j];
+        if (s1 && s2 && s1.visible && s2.visible) {
+          const alpha = Math.min(1, Math.min(s1.score, s2.score) + 0.2);
+          context.strokeStyle = `rgba(83, 205, 178, ${alpha})`;
+          context.beginPath();
+          context.moveTo(mx(s1.x), s1.y);
+          context.lineTo(mx(s2.x), s2.y);
+          context.stroke();
+        }
+      });
+
+      // ---- 2. Pontos anatômicos e rótulos ----
+      for (let i = 0; i < smoothKp.length; i++) {
+        const s = smoothKp[i];
+        if (!s || !s.visible) continue;
+        const alpha = Math.min(1, s.score + 0.2);
+        context.beginPath();
+        context.arc(mx(s.x), s.y, 6, 0, 2 * Math.PI);
+        context.fillStyle = `rgba(255, 157, 157, ${alpha})`;
+        context.fill();
+        context.strokeStyle = `rgba(237, 242, 255, ${alpha})`;
+        context.lineWidth = 1.5;
+        context.stroke();
+
+        context.fillStyle = `rgba(135, 244, 211, ${alpha})`;
+        context.font = "bold 12px Inter, sans-serif";
+        context.fillText(labelMap[s.name] || s.name, mx(s.x) + 10, s.y + 4);
+      }
+
+      // ---- 3. Detecção de gestos / comportamento ----
+      if (poseGestures.checked) {
+        detectGestures();
+      } else {
+        poseAlerts.style.display = "none";
+      }
+    }
+
+    // Confirma um gesto só após persistir N frames (anti-flicker / debounce).
+    function holdGesture(key, active, framesNeeded = 6) {
+      gestureHold[key] = active ? Math.min(framesNeeded, (gestureHold[key] || 0) + 1)
+                                : Math.max(0, (gestureHold[key] || 0) - 1);
+      return gestureHold[key] >= framesNeeded;
+    }
+
+    // Retorna o ponto suavizado se visível, senão null.
+    function P(i) { const s = smoothKp[i]; return (s && s.visible) ? s : null; }
+
+    function detectGestures() {
+      const nose = P(0), eyeL = P(1), eyeR = P(2), earL = P(3), earR = P(4);
+      const shL = P(5), shR = P(6), elL = P(7), elR = P(8), wrL = P(9), wrR = P(10);
+
+      // escala de referência = largura dos ombros (robusta à distância da câmera)
+      let shoulderW = null, shoulderY = null, shoulderMidX = null;
+      if (shL && shR) {
+        shoulderW = Math.hypot(shL.x - shR.x, shL.y - shR.y);
+        shoulderY = (shL.y + shR.y) / 2;
+        shoulderMidX = (shL.x + shR.x) / 2;
+      }
+
+      const detected = [];
+
+      // (a) MÃO NO ROSTO / NO TELEFONE: pulso próximo de uma orelha/cabeça.
+      if (shoulderW) {
+        const near = (wr, ear) => wr && ear && Math.hypot(wr.x - ear.x, wr.y - ear.y) < shoulderW * 0.6;
+        const phoneL = near(wrL, earL) || near(wrL, earR);
+        const phoneR = near(wrR, earR) || near(wrR, earL);
+        if (holdGesture("phone", phoneL || phoneR)) {
+          detected.push({ txt: "☛ Mão no rosto / telefone", color: "#ffd27f" });
+        }
+      }
+
+      // (b) CABEÇA BAIXA (cansaço/sonolência): nariz desce em relação aos ombros.
+      // Normalmente o nariz fica BEM acima da linha dos ombros (y menor).
+      if (nose && shoulderW && shoulderY != null) {
+        const dropRatio = (nose.y - shoulderY) / shoulderW; // ~ -1.2 normal; sobe (fica menos negativo) ao baixar a cabeça
+        if (holdGesture("headdown", dropRatio > -0.55, 8)) {
+          detected.push({ txt: "☛ Cabeça baixa (possível cansaço)", color: "#ff9d9d" });
+        }
+      }
+
+      // (c) OMBROS ENCOLHIDOS / POSTURA: orelhas muito próximas da linha dos ombros.
+      if (earL && earR && shoulderW && shoulderY != null) {
+        const earY = (earL.y + earR.y) / 2;
+        const neck = (shoulderY - earY) / shoulderW; // distância vertical orelha->ombro normalizada
+        if (holdGesture("slouch", neck < 0.55, 8)) {
+          detected.push({ txt: "☛ Ombros encolhidos / postura", color: "#ffd27f" });
+        }
+      }
+
+      // (d) BRAÇOS CRUZADOS / MÃOS JUNTAS à frente do tronco: pulsos próximos entre si e abaixo dos ombros.
+      if (wrL && wrR && shoulderW && shoulderY != null) {
+        const wristDist = Math.hypot(wrL.x - wrR.x, wrL.y - wrR.y);
+        const bothBelow = wrL.y > shoulderY && wrR.y > shoulderY;
+        if (holdGesture("crossed", wristDist < shoulderW * 0.5 && bothBelow, 8)) {
+          detected.push({ txt: "☛ Mãos juntas / braços cruzados", color: "#9fd0ff" });
+        }
+      }
+
+      // (e) MÃO LEVANTADA: pulso acima da linha dos olhos.
+      if (shoulderW) {
+        const eyeY = (eyeL && eyeR) ? (eyeL.y + eyeR.y) / 2 : (nose ? nose.y : null);
+        const up = (wr) => wr && eyeY != null && wr.y < eyeY;
+        if (holdGesture("handup", up(wrL) || up(wrR))) {
+          detected.push({ txt: "☛ Mão levantada", color: "#87f4d3" });
+        }
+      }
+
+      // ---- Desenha os alertas confirmados sobre o vídeo ----
+      let oy = 44;
+      detected.forEach((d) => {
+        context.font = "700 18px Inter, sans-serif";
+        const w = context.measureText(d.txt).width + 20;
+        context.fillStyle = "rgba(9,13,24,0.82)";
+        context.fillRect(12, oy, w, 32);
+        context.fillStyle = d.color;
+        context.fillText(d.txt, 22, oy + 22);
+        oy += 40;
+      });
+
+      // ---- Atualiza a barra de métricas ----
+      poseAlerts.style.display = "flex";
+      poseStateEl.textContent = detected.length ? detected.map((d) => d.txt.replace("☛ ", "")).join(" · ") : "Postura neutra";
+      let sum = 0, cnt = 0;
+      for (const s of smoothKp) if (s && s.visible) { sum += s.score; cnt++; }
+      poseConfEl.textContent = cnt ? (100 * sum / cnt).toFixed(0) + "%" : "—";
+      const now = performance.now();
+      poseFpsEl.textContent = (1000 / (now - poseLastTime)).toFixed(0);
+      poseLastTime = now;
+    }
+
+    // ====================== MOTOR FFT 2D ======================
+    function fft1d(re, im, inverse) {
+      const n = re.length;
+      for (let i = 1, j = 0; i < n; i++) {
+        let bit = n >> 1;
+        for (; j & bit; bit >>= 1) j ^= bit;
+        j ^= bit;
+        if (i < j) {
+          const tr = re[i]; re[i] = re[j]; re[j] = tr;
+          const ti = im[i]; im[i] = im[j]; im[j] = ti;
+        }
+      }
+      for (let len = 2; len <= n; len <<= 1) {
+        const ang = (inverse ? 2 : -2) * Math.PI / len;
+        const wr = Math.cos(ang), wi = Math.sin(ang);
+        for (let i = 0; i < n; i += len) {
+          let cr = 1, ci = 0;
+          for (let k = 0; k < len / 2; k++) {
+            const a = i + k, b = i + k + len / 2;
+            const tr = cr * re[b] - ci * im[b];
+            const ti = cr * im[b] + ci * re[b];
+            re[b] = re[a] - tr; im[b] = im[a] - ti;
+            re[a] += tr; im[a] += ti;
+            const ncr = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = ncr;
+          }
+        }
+      }
+      if (inverse) for (let i = 0; i < n; i++) { re[i] /= n; im[i] /= n; }
+    }
+
+    function fft2d(re, im, N, inverse) {
+      const rowR = new Float64Array(N), rowI = new Float64Array(N);
+      for (let y = 0; y < N; y++) {
+        const off = y * N;
+        for (let x = 0; x < N; x++) { rowR[x] = re[off + x]; rowI[x] = im[off + x]; }
+        fft1d(rowR, rowI, inverse);
+        for (let x = 0; x < N; x++) { re[off + x] = rowR[x]; im[off + x] = rowI[x]; }
+      }
+      const colR = new Float64Array(N), colI = new Float64Array(N);
+      for (let x = 0; x < N; x++) {
+        for (let y = 0; y < N; y++) { colR[y] = re[y * N + x]; colI[y] = im[y * N + x]; }
+        fft1d(colR, colI, inverse);
+        for (let y = 0; y < N; y++) { re[y * N + x] = colR[y]; im[y * N + x] = colI[y]; }
+      }
+    }
+
+    function drawGray(canvasEl, buf, N) {
+      const ctx = canvasEl.getContext("2d");
+      const img = ctx.createImageData(N, N);
+      for (let i = 0, p = 0; i < buf.length; i++, p += 4) {
+        let v = buf[i]; v = v < 0 ? 0 : v > 255 ? 255 : v;
+        img.data[p] = img.data[p + 1] = img.data[p + 2] = v; img.data[p + 3] = 255;
+      }
+      ctx.putImageData(img, 0, 0);
+    }
+
+    function drawSpectrum(canvasEl, magShifted, N) {
+      const ctx = canvasEl.getContext("2d");
+      const img = ctx.createImageData(N, N);
+      let maxV = 1e-9;
+      for (let i = 0; i < magShifted.length; i++) if (magShifted[i] > maxV) maxV = magShifted[i];
+      for (let i = 0, p = 0; i < magShifted.length; i++, p += 4) {
+        const t = magShifted[i] / maxV;
+        img.data[p]     = Math.min(255, t * 255 * 0.6);
+        img.data[p + 1] = Math.min(255, t * 320);
+        img.data[p + 2] = Math.min(255, t * 360 + 30);
+        img.data[p + 3] = 255;
+      }
+      ctx.putImageData(img, 0, 0);
+    }
+
+    function fftshift(src, N) {
+      const out = new Float64Array(N * N), h = N >> 1;
+      for (let y = 0; y < N; y++)
+        for (let x = 0; x < N; x++)
+          out[((y + h) % N) * N + ((x + h) % N)] = src[y * N + x];
+      return out;
+    }
+
+    function radialProfile(magShifted, N) {
+      const c = N / 2, maxR = Math.floor(c);
+      const sum = new Float64Array(maxR + 1), cnt = new Float64Array(maxR + 1);
+      for (let y = 0; y < N; y++)
+        for (let x = 0; x < N; x++) {
+          const r = Math.round(Math.hypot(x - c, y - c));
+          if (r <= maxR) { sum[r] += magShifted[y * N + x]; cnt[r]++; }
+        }
+      const prof = new Float64Array(maxR + 1);
+      for (let r = 0; r <= maxR; r++) prof[r] = cnt[r] ? sum[r] / cnt[r] : 0;
+      return prof;
+    }
+
+    function filterFactor(distFromCenter, type, r0, r1) {
+      if (type === "none") return 1;
+      if (type === "low")  return distFromCenter <= r0 ? 1 : 0;
+      if (type === "high") return distFromCenter >= r0 ? 1 : 0;
+      if (type === "band") return (distFromCenter >= r0 && distFromCenter <= r0 + r1) ? 1 : 0;
+      return 1;
+    }
+
+    function drawRadialChart(canvasEl, prof) {
+      const ctx = canvasEl.getContext("2d");
+      const W = canvasEl.width, H = canvasEl.height, pad = 28;
+      ctx.clearRect(0, 0, W, H);
+      ctx.strokeStyle = "#1c2740"; ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let i = 0; i <= 4; i++) { const y = pad + (H - 2 * pad) * i / 4; ctx.moveTo(pad, y); ctx.lineTo(W - pad, y); }
+      ctx.stroke();
+      let maxV = 1e-9; for (const v of prof) if (Math.log1p(v) > maxV) maxV = Math.log1p(v);
+      ctx.strokeStyle = "#53cdb2"; ctx.lineWidth = 2; ctx.beginPath();
+      for (let r = 0; r < prof.length; r++) {
+        const x = pad + (W - 2 * pad) * r / (prof.length - 1);
+        const y = (H - pad) - (H - 2 * pad) * (Math.log1p(prof[r]) / maxV);
+        r === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+      ctx.fillStyle = "#8595b6"; ctx.font = "12px Inter, sans-serif";
+      ctx.fillText("baixa freq", pad, H - 8);
+      ctx.fillText("alta freq", W - pad - 60, H - 8);
+    }
+
+    function heatColor(t) {
+      t = t < 0 ? 0 : t > 1 ? 1 : t;
+      const r = Math.min(255, Math.max(0, 255 * (t * 2 - 0.5)));
+      const g = Math.min(255, Math.max(0, 255 * (1 - Math.abs(t - 0.5) * 2) + 80 * t));
+      const b = Math.min(255, Math.max(0, 255 * (1 - t * 1.6)));
+      return [r, g, b];
+    }
+
+    function drawSpectrogram(canvasEl, history) {
+      const ctx = canvasEl.getContext("2d");
+      const W = canvasEl.width, H = canvasEl.height;
+      ctx.clearRect(0, 0, W, H);
+      if (history.length === 0) return;
+      const cols = history.length;
+      const colW = W / SPECTRO_COLS;
+      const bins = history[0].length;
+      const img = ctx.createImageData(W, H);
+      let maxV = 1e-9;
+      for (const prof of history) for (const v of prof) if (Math.log1p(v) > maxV) maxV = Math.log1p(v);
+      for (let col = 0; col < cols; col++) {
+        const prof = history[col];
+        const x0 = Math.floor((SPECTRO_COLS - cols + col) * colW);
+        const x1 = Math.floor((SPECTRO_COLS - cols + col + 1) * colW);
+        for (let x = x0; x < x1; x++) {
+          for (let y = 0; y < H; y++) {
+            const bin = Math.floor((y / H) * bins);
+            const t = Math.log1p(prof[bin]) / maxV;
+            const [r, g, b] = heatColor(t);
+            const p = (y * W + x) * 4;
+            img.data[p] = r; img.data[p + 1] = g; img.data[p + 2] = b; img.data[p + 3] = 255;
+          }
+        }
+      }
+      ctx.putImageData(img, 0, 0);
+      ctx.fillStyle = "#8595b6"; ctx.font = "12px Inter, sans-serif";
+      ctx.fillText("tempo →", W - 70, 16);
+      ctx.save(); ctx.translate(12, H - 8); ctx.rotate(-Math.PI / 2);
+      ctx.fillText("freq espacial", 0, 0); ctx.restore();
+    }
+
+    function applySpectral() {
+      grabCtx.drawImage(video, 0, 0, FFT_N, FFT_N);
+      const px = grabCtx.getImageData(0, 0, FFT_N, FFT_N).data;
+      const N = FFT_N, N2 = N * N;
+      const re = new Float64Array(N2), im = new Float64Array(N2);
+      const inputBuf = new Float64Array(N2);
+      for (let i = 0, p = 0; i < N2; i++, p += 4) {
+        const l = px[p] * 0.299 + px[p + 1] * 0.587 + px[p + 2] * 0.114;
+        inputBuf[i] = l; re[i] = l;
+      }
+      drawGray(specInput, inputBuf, N);
+
+      fft2d(re, im, N, false);
+
+      const mag = new Float64Array(N2);
+      for (let i = 0; i < N2; i++) mag[i] = Math.log1p(Math.hypot(re[i], im[i]));
+      const magS = fftshift(mag, N);
+      drawSpectrum(specMag, magS, N);
+
+      const prof = radialProfile(magS, N);
+      drawRadialChart(specRadial, prof);
+      let domR = 1, domV = -1;
+      for (let r = 1; r < prof.length; r++) if (prof[r] > domV) { domV = prof[r]; domR = r; }
+      fftDomEl.textContent = domR + " px";
+
+      const type = fftFilter.value;
+      const r0 = Number(fftR0.value), r1 = Number(fftR1.value);
+      const c = N / 2;
+      let kept = 0, total = 0;
+      const fRe = new Float64Array(N2), fIm = new Float64Array(N2);
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const dx = x < c ? x : x - N;
+          const dy = y < c ? y : y - N;
+          const dist = Math.hypot(dx, dy);
+          const h = filterFactor(dist, type, r0, r1);
+          const idx = y * N + x;
+          const power = re[idx] * re[idx] + im[idx] * im[idx];
+          total += power; if (h) kept += power;
+          fRe[idx] = re[idx] * h; fIm[idx] = im[idx] * h;
+        }
+      }
+      const magF = new Float64Array(N2);
+      for (let i = 0; i < N2; i++) magF[i] = Math.log1p(Math.hypot(fRe[i], fIm[i]));
+      drawSpectrum(specFiltered, fftshift(magF, N), N);
+
+      fftEnergyEl.textContent = total > 0 ? (100 * kept / total).toFixed(1) + "%" : "—";
+
+      fft2d(fRe, fIm, N, true);
+      const recon = new Float64Array(N2);
+      for (let i = 0; i < N2; i++) recon[i] = fRe[i];
+      drawGray(specRecon, recon, N);
+
+      const BINS = 96;
+      const binned = new Float64Array(BINS);
+      for (let b = 0; b < BINS; b++) {
+        const r = Math.floor(b / BINS * prof.length);
+        binned[b] = prof[r];
+      }
+      spectroHistory.push(binned);
+      if (spectroHistory.length > SPECTRO_COLS) spectroHistory.shift();
+      drawSpectrogram(specSpectro, spectroHistory);
+
+      const now = performance.now();
+      const dt = now - fftLastTime; fftLastTime = now;
+      fftFpsEl.textContent = (1000 / dt).toFixed(0);
+    }
+
+    // ---------------- ALGORITMOS DE FUNDAMENTAÇÃO ----------------
+    function applyEdges(imageData) {
+      const w = imageData.width, h = imageData.height;
+      const data = imageData.data;
+      const alg = document.getElementById('edgeAlgorithm').value;
+      
+      const gray = new Float32Array(w * h);
+      for (let i = 0, j = 0; i < data.length; i += 4, j++) {
+        gray[j] = data[i]*0.299 + data[i+1]*0.587 + data[i+2]*0.114;
+      }
+      
+      if (alg === 'canny') {
+        const th1 = parseInt(document.getElementById('cannyThresh').value);
+        const th2 = th1 * 2;
+        
+        const blur = new Float32Array(w * h);
+        for(let y=1; y<h-1; y++){
+          for(let x=1; x<w-1; x++){
+            const i = y*w + x;
+            blur[i] = (gray[i-w-1] + 2*gray[i-w] + gray[i-w+1] + 
+                       2*gray[i-1] + 4*gray[i] + 2*gray[i+1] + 
+                       gray[i+w-1] + 2*gray[i+w] + gray[i+w+1]) / 16;
+          }
+        }
+        
+        const mag = new Float32Array(w * h);
+        const dir = new Int8Array(w * h);
+        for(let y=1; y<h-1; y++){
+          for(let x=1; x<w-1; x++){
+            const i = y*w + x;
+            const gx = -blur[i-w-1] + blur[i-w+1] - 2*blur[i-1] + 2*blur[i+1] - blur[i+w-1] + blur[i+w+1];
+            const gy = blur[i-w-1] + 2*blur[i-w] + blur[i-w+1] - blur[i+w-1] - 2*blur[i+w] - blur[i+w+1];
+            mag[i] = Math.sqrt(gx*gx + gy*gy);
+            let angle = Math.atan2(gy, gx) * 180 / Math.PI;
+            if(angle < 0) angle += 180;
+            if(angle < 22.5 || angle >= 157.5) dir[i] = 0;
+            else if(angle >= 22.5 && angle < 67.5) dir[i] = 45;
+            else if(angle >= 67.5 && angle < 112.5) dir[i] = 90;
+            else dir[i] = 135;
+          }
+        }
+        
+        const nms = new Float32Array(w * h);
+        for(let y=1; y<h-1; y++){
+          for(let x=1; x<w-1; x++){
+            const i = y*w + x;
+            const m = mag[i];
+            const d = dir[i];
+            let m1=0, m2=0;
+            if(d===0) { m1 = mag[i-1]; m2 = mag[i+1]; }
+            else if(d===90) { m1 = mag[i-w]; m2 = mag[i+w]; }
+            else if(d===45) { m1 = mag[i-w+1]; m2 = mag[i+w-1]; }
+            else if(d===135) { m1 = mag[i-w-1]; m2 = mag[i+w+1]; }
+            nms[i] = (m >= m1 && m >= m2) ? m : 0;
+          }
+        }
+        
+        for(let y=0; y<h; y++){
+          for(let x=0; x<w; x++){
+            const j = y*w + x;
+            const i = j*4;
+            if(nms[j] >= th2) {
+              data[i] = data[i+1] = data[i+2] = 255;
+            } else if (nms[j] >= th1) {
+              let isStrong = false;
+              if(y>0 && y<h-1 && x>0 && x<w-1) {
+                const nb = [nms[j-w-1], nms[j-w], nms[j-w+1], nms[j-1], nms[j+1], nms[j+w-1], nms[j+w], nms[j+w+1]];
+                for(let k=0; k<8; k++) if(nb[k] >= th2) isStrong = true;
+              }
+              data[i] = data[i+1] = data[i+2] = isStrong ? 255 : 0;
+            } else {
+              data[i] = data[i+1] = data[i+2] = 0;
+            }
+          }
+        }
+      } else if (alg === 'marr') {
+        const logImg = new Float32Array(w * h);
+        const kernel = [
+          0,  0, -1,  0,  0,
+          0, -1, -2, -1,  0,
+         -1, -2, 16, -2, -1,
+          0, -1, -2, -1,  0,
+          0,  0, -1,  0,  0
+        ];
+        for(let y=2; y<h-2; y++){
+          for(let x=2; x<w-2; x++){
+            let sum = 0;
+            let ki = 0;
+            for(let ky=-2; ky<=2; ky++){
+              for(let kx=-2; kx<=2; kx++){
+                sum += gray[(y+ky)*w + (x+kx)] * kernel[ki++];
+              }
+            }
+            logImg[y*w + x] = sum;
+          }
+        }
+        
+        for(let y=1; y<h-1; y++){
+          for(let x=1; x<w-1; x++){
+            const i = y*w + x;
+            let p = logImg[i];
+            let isZero = false;
+            if(p * logImg[i+1] < 0) isZero = true;
+            else if (p * logImg[i+w] < 0) isZero = true;
+            
+            const val = isZero ? 255 : 0;
+            const p_data = i*4;
+            data[p_data] = data[p_data+1] = data[p_data+2] = val;
+          }
+        }
+      }
+    }
+
+    function applyDenoise(imageData) {
+      const alg = document.getElementById('denoiseAlgorithm').value;
+      
+      // OPTIMIZATION: Process at 50% resolution to save CPU
+      const scale = 0.5;
+      const sw = Math.floor(imageData.width * scale);
+      const sh = Math.floor(imageData.height * scale);
+      
+      const tmpCanvas = document.createElement('canvas');
+      tmpCanvas.width = sw; tmpCanvas.height = sh;
+      const ctx = tmpCanvas.getContext('2d', { willReadFrequently: true });
+      ctx.drawImage(video, 0, 0, sw, sh);
+      
+      const smallData = ctx.getImageData(0, 0, sw, sh);
+      const w = sw, h = sh;
+      const data = smallData.data;
+      
+      if(alg === 'bilateral') {
+        const sigmaColor = parseFloat(document.getElementById('bilateralColor').value);
+        const sigmaSpace = 2.0; 
+        const out = new Uint8ClampedArray(data.length);
+        for(let y=0; y<h; y++){
+          for(let x=0; x<w; x++){
+            const i = (y*w + x)*4;
+            let r=0, g=0, b=0, w_sum=0;
+            const cx = data[i], cy = data[i+1], cz = data[i+2];
+            for(let ky=-2; ky<=2; ky++){
+              for(let kx=-2; kx<=2; kx++){
+                const ny = y+ky, nx = x+kx;
+                if(ny>=0 && ny<h && nx>=0 && nx<w){
+                  const ni = (ny*w + nx)*4;
+                  const nr = data[ni], ng = data[ni+1], nb = data[ni+2];
+                  const distSpace = ky*ky + kx*kx;
+                  const distColor = (nr-cx)*(nr-cx) + (ng-cy)*(ng-cy) + (nb-cz)*(nb-cz);
+                  const weight = Math.exp(-distSpace/(2*sigmaSpace*sigmaSpace)) * Math.exp(-distColor/(2*sigmaColor*sigmaColor));
+                  r += nr*weight; g += ng*weight; b += nb*weight;
+                  w_sum += weight;
+                }
+              }
+            }
+            out[i] = r/w_sum; out[i+1] = g/w_sum; out[i+2] = b/w_sum; out[i+3] = 255;
+          }
+        }
+        for(let i=0; i<data.length; i++) data[i] = out[i];
+      } else if (alg === 'perona') {
+        const iters = parseInt(document.getElementById('peronaIter').value);
+        const kappa = 20;
+        const lambda = 0.15;
+        
+        let img = new Float32Array(w * h);
+        for (let i = 0, j = 0; i < data.length; i += 4, j++) {
+          img[j] = data[i]*0.299 + data[i+1]*0.587 + data[i+2]*0.114;
+        }
+        
+        let nextImg = new Float32Array(w * h);
+        for(let t=0; t<iters; t++){
+          for(let y=1; y<h-1; y++){
+            for(let x=1; x<w-1; x++){
+              const i = y*w + x;
+              const val = img[i];
+              const n = img[i-w] - val;
+              const s = img[i+w] - val;
+              const e = img[i+1] - val;
+              const ww = img[i-1] - val;
+              
+              const cn = Math.exp(-(n*n)/(kappa*kappa));
+              const cs = Math.exp(-(s*s)/(kappa*kappa));
+              const ce = Math.exp(-(e*e)/(kappa*kappa));
+              const cw = Math.exp(-(ww*ww)/(kappa*kappa));
+              
+              nextImg[i] = val + lambda * (cn*n + cs*s + ce*e + cw*ww);
+            }
+          }
+          let temp = img; img = nextImg; nextImg = temp;
+        }
+        for(let i=0, j=0; i<data.length; i+=4, j++){
+          const v = img[j];
+          data[i] = data[i+1] = data[i+2] = v;
+        }
+      }
+      
+      ctx.putImageData(smallData, 0, 0);
+      
+      // Upscale directly to the main context
+      context.save();
+      context.imageSmoothingEnabled = false; 
+      if (MIRROR) {
+        context.translate(canvas.width, 0);
+        context.scale(-1, 1);
+      }
+      context.drawImage(tmpCanvas, 0, 0, canvas.width, canvas.height);
+      context.restore();
+      return true; // Indicates we drew manually
+    }
+
+    let sotaDetector = null;
+    let sotaError = "";
+    let lastSotaResults = [];
+
+    async function initSota() {
+      const modelId = document.getElementById("sotaModel").value;
+      sotaError = "";
+      sotaDetector = null;
+      drawAIStatus("Baixando e inicializando modelo: " + modelId + "...", "");
+      
+      try {
+        const pipeline = window.transformers.pipeline;
+        sotaDetector = await pipeline('object-detection', modelId, {
+          device: 'webgpu',
+          progress_callback: (x) => {
+            if(x.status === "downloading") drawAIStatus("Baixando pesos: " + Math.round(x.progress) + "%", "");
+            else drawAIStatus("Carregando o modelo para a memória...", "");
+          }
+        });
+      } catch(e) {
+        sotaError = "Erro ao carregar o modelo SOTA: " + e.message;
+      }
+    }
+
+    let sotaIsRunning = false;
+    
+    async function runSotaInference() {
+      if (!sotaDetector || sotaIsRunning) return;
+      sotaIsRunning = true;
+      try {
+        const tempCanvas = document.createElement("canvas");
+        tempCanvas.width = canvas.width; tempCanvas.height = canvas.height;
+        const ctx = tempCanvas.getContext("2d");
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        const conf = parseFloat(document.getElementById("sotaConfidence").value);
+        
+        const out = await sotaDetector(tempCanvas.toDataURL("image/jpeg", 0.8), { threshold: conf });
+        lastSotaResults = out;
+      } catch(e) {
+        console.error(e);
+        sotaError = e.message;
+      }
+      sotaIsRunning = false;
+    }
+
+    async function renderSota(doInfer) {
+      drawVideoMirrored(canvas.width, canvas.height);
+      
+      if (doInfer) {
+        runSotaInference(); // Run without blocking the render loop!
+      }
+      
+      for (const box of lastSotaResults) {
+        const bx = MIRROR ? (canvas.width - (box.box.xmax)) : box.box.xmin;
+        const by = box.box.ymin;
+        const bw = box.box.xmax - box.box.xmin;
+        const bh = box.box.ymax - box.box.ymin;
+        
+        context.strokeStyle = "#e84a5f";
+        context.lineWidth = 3;
+        context.strokeRect(bx, by, bw, bh);
+        
+        context.fillStyle = "#e84a5f";
+        const txt = box.label + " " + Math.round(box.score * 100) + "%";
+        const tw = context.measureText(txt).width;
+        context.fillRect(bx, by - 20, tw + 8, 20);
+        context.fillStyle = "#fff";
+        context.font = "14px Inter, sans-serif";
+        context.fillText(txt, bx + 4, by - 5);
+      }
+    }
+
+    // ---------------- Loop de captura principal ----------------
+    async function processFrame() {
+      if (!stream || !video || video.videoWidth === 0) {
+        animationFrameId = requestAnimationFrame(processFrame);
+        return;
+      }
+
+      if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+        if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) {
+          canvas.width = video.videoWidth;
+          canvas.height = video.videoHeight;
+        }
+        frameCounter++;
+        const doInfer = (frameCounter % AI_INFER_EVERY) === 0;
+        
+        // INTERCEPTAÇÃO: Se a aba ativa for o rastreamento por IA
+        if (activeTab === "pose") {
+          drawVideoMirrored(canvas.width, canvas.height);
+          if (detector) {
+            try {
+              // pose infere todo frame: a suavização EMA precisa de continuidade temporal
+              const poses = await detector.estimatePoses(video);
+              if (poses && poses.length > 0) {
+                drawPose(poses[0]);
+              }
+            } catch (err) {
+              console.error("Erro inferência IA:", err);
+            }
+          } else {
+            // Tela de status: carregando OU erro
+            context.fillStyle = "rgba(9, 13, 24, 0.9)";
+            context.fillRect(0, 0, canvas.width, canvas.height);
+            context.textAlign = "center";
+            if (detectorError) {
+              context.fillStyle = "#ff9d9d";
+              context.font = "600 17px Inter, sans-serif";
+              context.fillText("Falha ao carregar a IA:", canvas.width / 2, canvas.height / 2 - 14);
+              context.fillStyle = "#edf2ff";
+              context.font = "400 14px Inter, sans-serif";
+              const words = detectorError.split(" ");
+              let line = "", y = canvas.height / 2 + 12;
+              for (const word of words) {
+                if (context.measureText(line + word).width > canvas.width * 0.8) {
+                  context.fillText(line, canvas.width / 2, y); line = ""; y += 20;
+                }
+                line += word + " ";
+              }
+              context.fillText(line, canvas.width / 2, y);
+            } else {
+              context.fillStyle = "#87f4d3";
+              context.font = "600 18px Inter, sans-serif";
+              context.fillText("Carregando motor gráfico de Inteligência Artificial (MoveNet)...", canvas.width / 2, canvas.height / 2);
+            }
+            context.textAlign = "start";
+            initPoseDetection();
+          }
+          animationFrameId = requestAnimationFrame(processFrame);
+          return;
+        }
+
+        // INTERCEPTAÇÃO: Se a aba ativa for a detecção de objetos genéricos
+        if (activeTab === "object") {
+          drawVideoMirrored(canvas.width, canvas.height);
+          if (objDetector) {
+            try {
+              const predictions = await objDetector.detect(video);
+              if (predictions.length > 0) {
+                drawObjects(predictions);
+              } else {
+                objError = "";
+                document.querySelector("#objAlerts").style.display = "none";
+              }
+            } catch (e) {
+              objError = "Erro ao detectar objetos: " + e.message;
+            }
+          } else {
+            initObjectDetection();
+          }
+          if (objError) showError(objError);
+          else document.querySelector("#error").style.display = "none";
+
+          animationFrameId = requestAnimationFrame(processFrame);
+          return;
+        }
+
+        // INTERCEPTAÇÃO: Segmentação de fundo (IA)
+        if (activeTab === "background") {
+          if (bgSegmenter) {
+            try { await renderBackground(); }
+            catch (e) { drawAIStatus("", bgError || e.message); }
+          } else {
+            drawAIStatus("Carregando segmentação de fundo (IA)...", bgError);
+            initBackground();
+          }
+          animationFrameId = requestAnimationFrame(processFrame);
+          return;
+        }
+
+        // INTERCEPTAÇÃO: Malha facial (IA)
+        if (activeTab === "face") {
+          if (faceDetector) {
+            try { await renderFace(doInfer); }
+            catch (e) { drawAIStatus("", faceError || e.message); }
+          } else {
+            drawAIStatus("Carregando malha facial (IA)...", faceError);
+            initFace();
+          }
+          animationFrameId = requestAnimationFrame(processFrame);
+          return;
+        }
+
+        // INTERCEPTAÇÃO: Rastreamento de mãos (IA)
+        if (activeTab === "hand") {
+          if (handDetector) {
+            try { await renderHand(doInfer); }
+            catch (e) { drawAIStatus("", handError || e.message); }
+          } else {
+            drawAIStatus("Carregando rastreamento de mãos (IA)...", handError);
+            initHand();
+          }
+          animationFrameId = requestAnimationFrame(processFrame);
+          return;
+        }
+
+        // INTERCEPTAÇÃO: Leitor de QR / código de barras
+        if (activeTab === "qrcode") {
+          drawVideoMirrored(canvas.width, canvas.height);
+          if (barcodeDetector) {
+            try {
+              const codes = await barcodeDetector.detect(video);
+              if (codes.length) {
+                qrResult.textContent = codes[0].rawValue;
+                const bb = codes[0].boundingBox;
+                const bx = MIRROR ? (canvas.width - (bb.x + bb.width)) : bb.x;
+                context.strokeStyle = "#87f4d3"; context.lineWidth = 4;
+                context.strokeRect(bx, bb.y, bb.width, bb.height);
+              }
+            } catch (e) { /* ignora frames sem código */ }
+          } else {
+            qrResult.textContent = "BarcodeDetector não suportado neste navegador.";
+          }
+          animationFrameId = requestAnimationFrame(processFrame);
+          return;
+        }
+
+        // INTERCEPTAÇÃO: Detecção de Objetos SOTA (Transformers)
+        if (activeTab === "objectsota") {
+          if (sotaDetector) {
+            try { await renderSota(doInfer); }
+            catch(e) { drawAIStatus("", sotaError || e.message); }
+          } else {
+            drawAIStatus("Clique em 'Carregar Modelo SOTA' para iniciar...", sotaError);
+          }
+          animationFrameId = requestAnimationFrame(processFrame);
+          return;
+        }
+
+        // PROCESSAMENTO CLÁSSICO DE FILTROS MATEMÁTICOS
+        drawVideoMirrored(canvas.width, canvas.height);
+        const imageData = context.getImageData(0, 0, canvas.width, canvas.height);
+
+        if (activeTab === "compare") {
+          applyCompare();
+        } else {
+          let drawn = false;
+          if (activeTab === "spatial") applySpatial(imageData);
+          else if (activeTab === "temporal") applyTemporal(imageData);
+          else if (activeTab === "frequency") applyFrequency(imageData);
+          else if (activeTab === "spectral") applySpectral(imageData);
+          else if (activeTab === "histogram") applyHistogram(imageData);
+          else if (activeTab === "colortrack") drawn = applyColorTracking(imageData);
+          else if (activeTab === "opticalflow") drawn = applyOpticalFlow(imageData);
+          else if (activeTab === "edges") applyEdges(imageData);
+          else if (activeTab === "denoise") drawn = applyDenoise(imageData);
+          
+          if (!drawn && activeTab !== "spectral") {
+            context.putImageData(imageData, 0, 0);
+          }
+        }
+
+        animationFrameId = requestAnimationFrame(processFrame);
+      } else {
+        // vídeo ainda não está pronto: reagenda para não travar o loop
+        animationFrameId = requestAnimationFrame(processFrame);
+      }
+    }
+
+    // ---------------- Câmera ----------------
+    function setRunningState(isRunning) {
+      startButton.disabled = isRunning;
+      stopButton.disabled = !isRunning;
+      snapshotButton.disabled = !isRunning;
+      emptyMessage.hidden = isRunning;
+      status.textContent = isRunning ? "Câmera ativa" : "Câmera desligada";
+      status.classList.toggle("active", isRunning);
+    }
+
+    async function refreshCameras(preferredDeviceId = selectedDeviceId) {
+      if (!navigator.mediaDevices?.enumerateDevices) return;
+      try {
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        cameras = devices.filter((d) => d.kind === "videoinput");
+        const brio = cameras.find((c) => /brio|logitech/i.test(c.label));
+        const availableIds = new Set(cameras.map((c) => c.deviceId));
+        if (preferredDeviceId && availableIds.has(preferredDeviceId)) selectedDeviceId = preferredDeviceId;
+        else if (brio) selectedDeviceId = brio.deviceId;
+        else selectedDeviceId = cameras[0]?.deviceId || "";
+      } catch (error) {
+        console.warn("Não foi possível enumerar as câmeras.", error);
+      }
+    }
+
+    function stopCamera() {
+      if (animationFrameId !== null) { cancelAnimationFrame(animationFrameId); animationFrameId = null; }
+      if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; }
+      video.srcObject = null;
+      prevFrame = null;
+      context.clearRect(0, 0, canvas.width, canvas.height);
+      setRunningState(false);
+    }
+
+    async function startCamera(deviceId = selectedDeviceId) {
+      errorBox.textContent = "";
+      if (!navigator.mediaDevices?.getUserMedia) {
+        errorBox.textContent = "Este navegador não oferece acesso à câmera.";
+        return;
+      }
+      stopCamera();
+      try {
+        const videoConstraints = {
+          width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 }
+        };
+        if (deviceId) videoConstraints.deviceId = { exact: deviceId };
+
+        stream = await navigator.mediaDevices.getUserMedia({ video: videoConstraints, audio: false });
+        video.srcObject = stream;
+        await video.play();
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        const activeDeviceId = stream.getVideoTracks()[0]?.getSettings?.().deviceId || deviceId;
+        selectedDeviceId = activeDeviceId;
+        await refreshCameras(activeDeviceId);
+        setRunningState(true);
+        processFrame();
+      } catch (error) {
+        const messages = {
+          NotAllowedError: "Permissão negada. No Chrome, clique no ícone à esquerda do endereço e permita o uso da câmera.",
+          NotFoundError: "Nenhuma câmera foi encontrada neste dispositivo.",
+          NotReadableError: "O Chrome encontrou a câmera, mas não conseguiu abri-la. Feche Firefox, Teams, Zoom, OBS e Logitech Capture/G HUB.",
+          OverconstrainedError: "A câmera disponível não aceita a configuração solicitada. Reconecte-a e tente novamente.",
+          AbortError: "O Chrome interrompeu a abertura da câmera. Reconecte a BRIO e reinicie o Chrome.",
+          SecurityError: "Abra esta página em HTTPS ou por http://localhost, não diretamente como arquivo."
+        };
+        errorBox.textContent =
+          `${messages[error.name] || "Não foi possível abrir a câmera."} [${error.name}: ${error.message}]`;
+        stopCamera();
+        await refreshCameras(deviceId);
+      }
+    }
+
+    // ---------------- UI ----------------
+    function selectTab(name) {
+      activeTab = name;
+      const allTabs = ["spatial", "temporal", "frequency", "compare", "spectral", "pose", "object", "histogram", "colortrack", "opticalflow", "qrcode", "background", "face", "hand", "edges", "denoise", "objectsota"];
+      allTabs.forEach(t => {
+        const tabBtn = document.querySelector(`.tab[data-tab="${t}"]`);
+        if (tabBtn) tabBtn.classList.remove("selected");
+      });
+      const selectedTabBtn = document.querySelector(`.tab[data-tab="${name}"]`);
+      if (selectedTabBtn) selectedTabBtn.classList.add("selected");
+      
+      allTabs.forEach((p) => {
+        const panel = document.querySelector(`#panel-${p}`);
+        if (panel) panel.hidden = (p !== name);
+      });
+      
+      if (name === "pose") {
+        for (const k in gestureHold) delete gestureHold[k];
+        smoothKp.fill(null);          // zera a suavização ao entrar
+        initPoseDetection();
+      } else if (name === "object") {
+        trackedObjects = []; 
+        initObjectDetection();
+      } else if (name === "background") {
+        initBackground();
+      } else if (name === "face") {
+        lastFaces = null;             // descarta cache de inferência antigo
+        initFace();
+      } else if (name === "hand") {
+        lastHands = null;
+        initHand();
+      } else if (name === "colortrack") {
+        isTrackingColor = false;
+      }
+    }
+
+    tabs.forEach((t) => t.addEventListener("click", () => selectTab(t.dataset.tab)));
+    kernelPreset.addEventListener("change", () => loadPreset(kernelPreset.value));
+
+    temporalParam.addEventListener("input", () => {
+      alphaValue.textContent = Number(temporalParam.value).toFixed(2);
+    });
+    temporalMode.addEventListener("change", () => {
+      prevFrame = null;
+      const label = document.querySelector("#temporalParamLabel");
+      const hint = document.querySelector("#temporalHint");
+      if (temporalMode.value === "motion") {
+        label.textContent = "Sensibilidade:";
+        hint.textContent = "Valor menor = mais sensível ao movimento (maior ganho).";
+      } else {
+        label.textContent = "Fator α (suavização):";
+        hint.textContent = "α baixo = rastro longo (muita memória); α=1 = sem suavização. Mova a mão na frente da câmera para ver o efeito.";
+      }
+    });
+
+    sigma.addEventListener("input", () => { sigmaValue.textContent = Number(sigma.value).toFixed(1); });
+    poseAlpha.addEventListener("input", () => { poseAlphaVal.textContent = Number(poseAlpha.value).toFixed(2); });
+    fftR0.addEventListener("input", () => { fftR0val.textContent = fftR0.value; });
+    fftR1.addEventListener("input", () => { fftR1val.textContent = fftR1.value; });
+    fftSizeSel.addEventListener("change", () => {
+      FFT_N = Number(fftSizeSel.value);
+      grabCanvas.width = FFT_N; grabCanvas.height = FFT_N;
+      grabCtx = grabCanvas.getContext("2d", { willReadFrequently: true });
+      [specInput, specMag, specFiltered, specRecon].forEach((cv) => { cv.width = FFT_N; cv.height = FFT_N; });
+      document.querySelector("#fftSize").textContent = FFT_N + "×" + FFT_N;
+      spectroHistory.length = 0;
+      fftR0.max = String(FFT_N / 2); fftR1.max = String(FFT_N / 2);
+    });
+
+    startButton.addEventListener("click", () => startCamera());
+    stopButton.addEventListener("click", stopCamera);
+    snapshotButton.addEventListener("click", () => {
+      const link = document.createElement("a");
+      link.download = `webcam-dsp-${Date.now()}.png`;
+      link.href = canvas.toDataURL("image/png");
+      link.click();
+    });
+
+    navigator.mediaDevices?.addEventListener?.("devicechange", () => refreshCameras());
+    window.addEventListener("beforeunload", stopCamera);
+
+    function populateCompareSelects() {
+      const opts = Object.entries(FILTERS)
+        .filter(([key]) => key !== "original" && key !== "gray")
+        .map(([key, f]) => `<option value="${key}">${f.label}</option>`)
+        .join("");
+      [cmpTR, cmpBL, cmpBR].forEach((sel) => { sel.innerHTML = opts; });
+      cmpTR.value = "invert";     
+      cmpBL.value = "threshold";  
+      cmpBR.value = "sobelMag";   
+    }
+
+    // Inicialização padrão
+    populateCompareSelects();
+    loadPreset("identity");
+    setRunningState(false);
+    refreshCameras();
+
+    // Eventos SOTA
+    document.getElementById("edgeAlgorithm")?.addEventListener("change", (e) => {
+      document.getElementById("cannyParams").style.display = e.target.value === "canny" ? "block" : "none";
+      document.getElementById("marrParams").style.display = e.target.value === "marr" ? "block" : "none";
+    });
+    
+    document.getElementById("denoiseAlgorithm")?.addEventListener("change", (e) => {
+      document.getElementById("bilateralParams").style.display = e.target.value === "bilateral" ? "block" : "none";
+      document.getElementById("peronaParams").style.display = e.target.value === "perona" ? "block" : "none";
+    });
+
+    document.getElementById("loadSotaBtn")?.addEventListener("click", initSota);
+    document.getElementById("sotaConfidence")?.addEventListener("input", (e) => {
+      document.getElementById("sotaConfVal").textContent = Math.round(e.target.value * 100) + "%";
+    });
+
+  </script>
+</body>
+</html>
