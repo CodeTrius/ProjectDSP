@@ -356,7 +356,6 @@
         <label>
           Modelo:
           <select id="sotaModel">
-            <option value="Xenova/yolov8n">YOLOv8 Nano (Super Rápido)</option>
             <option value="Xenova/yolos-tiny">YOLOS Tiny (Tempo Real)</option>
             <option value="Xenova/detr-resnet-50">DETR ResNet-50 (Acurácia máxima)</option>
           </select>
@@ -2319,13 +2318,18 @@ let detectorError = "";   // mensagem de falha, se houver
       
       try {
         const pipeline = window.transformers.pipeline;
-        sotaDetector = await pipeline('object-detection', modelId, {
-          device: 'webgpu',
-          progress_callback: (x) => {
-            if(x.status === "downloading") drawAIStatus("Baixando pesos: " + Math.round(x.progress) + "%", "");
-            else drawAIStatus("Carregando o modelo para a memória...", "");
-          }
-        });
+        const cb = (x) => {
+          if(x.status === "downloading") drawAIStatus("Baixando pesos: " + Math.round(x.progress) + "%", "");
+          else drawAIStatus("Carregando o modelo para a memória...", "");
+        };
+        try {
+          // Tenta usar WebGPU primeiro (MÁXIMA VELOCIDADE no PC)
+          sotaDetector = await pipeline('object-detection', modelId, { device: 'webgpu', progress_callback: cb });
+        } catch (gpuErr) {
+          console.warn("WebGPU falhou, usando CPU/WASM (Seguro para Tablet/Celular)", gpuErr);
+          // Fallback automático para CPU se o WebGPU falhar (ex: no Tablet)
+          sotaDetector = await pipeline('object-detection', modelId, { progress_callback: cb });
+        }
       } catch(e) {
         sotaError = "Erro ao carregar o modelo SOTA: " + e.message;
       }
@@ -2338,13 +2342,23 @@ let detectorError = "";   // mensagem de falha, se houver
       sotaIsRunning = true;
       try {
         const tempCanvas = document.createElement("canvas");
-        tempCanvas.width = canvas.width; tempCanvas.height = canvas.height;
+        // Otimização: reduz a imagem para ~320px antes de enviar para a IA (muito mais rápido no tablet)
+        const scale = Math.min(1.0, 320 / canvas.width);
+        tempCanvas.width = Math.floor(canvas.width * scale); 
+        tempCanvas.height = Math.floor(canvas.height * scale);
         const ctx = tempCanvas.getContext("2d");
-        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        ctx.drawImage(video, 0, 0, tempCanvas.width, tempCanvas.height);
         const conf = parseFloat(document.getElementById("sotaConfidence").value);
         
-        const out = await sotaDetector(tempCanvas.toDataURL("image/jpeg", 0.8), { threshold: conf });
-        lastSotaResults = out;
+        const out = await sotaDetector(tempCanvas.toDataURL("image/jpeg", 0.6), { threshold: conf });
+        // Escala as caixas de volta para o tamanho original do vídeo
+        lastSotaResults = out.map(b => ({
+          ...b,
+          box: {
+            xmin: b.box.xmin / scale, ymin: b.box.ymin / scale,
+            xmax: b.box.xmax / scale, ymax: b.box.ymax / scale
+          }
+        }));
       } catch(e) {
         console.error(e);
         sotaError = e.message;
