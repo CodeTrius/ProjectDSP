@@ -2395,9 +2395,14 @@ let detectorError = "";   // mensagem de falha, se houver
     }
 
     // ---------------- Loop de captura principal ----------------
-    async function processFrame() {
-      if (!stream || !video || video.videoWidth === 0) {
-        animationFrameId = requestAnimationFrame(processFrame);
+    async function processFrame(generation = cameraGeneration) {
+      const isCurrent = () => generation === cameraGeneration && !!stream;
+      const scheduleNext = () => {
+        if (isCurrent()) animationFrameId = requestAnimationFrame(() => processFrame(generation));
+      };
+      if (!isCurrent()) return;
+      if (!video || video.videoWidth === 0) {
+        scheduleNext();
         return;
       }
 
@@ -2416,6 +2421,7 @@ let detectorError = "";   // mensagem de falha, se houver
             try {
               // pose infere todo frame: a suavização EMA precisa de continuidade temporal
               const poses = await detector.estimatePoses(video);
+              if (!isCurrent()) return;
               if (poses && poses.length > 0) {
                 drawPose(poses[0]);
               }
@@ -2450,7 +2456,7 @@ let detectorError = "";   // mensagem de falha, se houver
             context.textAlign = "start";
             initPoseDetection();
           }
-          animationFrameId = requestAnimationFrame(processFrame);
+          scheduleNext();
           return;
         }
 
@@ -2460,6 +2466,7 @@ let detectorError = "";   // mensagem de falha, se houver
           if (objDetector) {
             try {
               const predictions = await objDetector.detect(video);
+              if (!isCurrent()) return;
               if (predictions.length > 0) {
                 drawObjects(predictions);
               } else {
@@ -2472,10 +2479,11 @@ let detectorError = "";   // mensagem de falha, se houver
           } else {
             initObjectDetection();
           }
+          if (!isCurrent()) return;
           if (objError) showError(objError);
           else document.querySelector("#error").style.display = "none";
 
-          animationFrameId = requestAnimationFrame(processFrame);
+          scheduleNext();
           return;
         }
 
@@ -2488,7 +2496,7 @@ let detectorError = "";   // mensagem de falha, se houver
             drawAIStatus("Carregando segmentação de fundo (IA)...", bgError);
             initBackground();
           }
-          animationFrameId = requestAnimationFrame(processFrame);
+          scheduleNext();
           return;
         }
 
@@ -2501,7 +2509,7 @@ let detectorError = "";   // mensagem de falha, se houver
             drawAIStatus("Carregando malha facial (IA)...", faceError);
             initFace();
           }
-          animationFrameId = requestAnimationFrame(processFrame);
+          scheduleNext();
           return;
         }
 
@@ -2514,7 +2522,7 @@ let detectorError = "";   // mensagem de falha, se houver
             drawAIStatus("Carregando rastreamento de mãos (IA)...", handError);
             initHand();
           }
-          animationFrameId = requestAnimationFrame(processFrame);
+          scheduleNext();
           return;
         }
 
@@ -2524,6 +2532,7 @@ let detectorError = "";   // mensagem de falha, se houver
           if (barcodeDetector) {
             try {
               const codes = await barcodeDetector.detect(video);
+              if (!isCurrent()) return;
               if (codes.length) {
                 qrResult.textContent = codes[0].rawValue;
                 const bb = codes[0].boundingBox;
@@ -2535,7 +2544,7 @@ let detectorError = "";   // mensagem de falha, se houver
           } else {
             qrResult.textContent = "BarcodeDetector não suportado neste navegador.";
           }
-          animationFrameId = requestAnimationFrame(processFrame);
+          scheduleNext();
           return;
         }
 
@@ -2547,7 +2556,7 @@ let detectorError = "";   // mensagem de falha, se houver
           } else {
             drawAIStatus("Clique em 'Carregar Modelo SOTA' para iniciar...", sotaError);
           }
-          animationFrameId = requestAnimationFrame(processFrame);
+          scheduleNext();
           return;
         }
 
@@ -2574,10 +2583,10 @@ let detectorError = "";   // mensagem de falha, se houver
           }
         }
 
-        animationFrameId = requestAnimationFrame(processFrame);
+        scheduleNext();
       } else {
         // vídeo ainda não está pronto: reagenda para não travar o loop
-        animationFrameId = requestAnimationFrame(processFrame);
+        scheduleNext();
       }
     }
 
