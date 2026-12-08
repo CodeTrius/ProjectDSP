@@ -841,6 +841,7 @@
     const specSpectro = document.querySelector("#specSpectro");
 
     let stream = null;
+    let cameraGeneration = 0;
     let animationFrameId = null;
     let cameras = [];
     let selectedDeviceId = "";
@@ -2606,6 +2607,7 @@ let detectorError = "";   // mensagem de falha, se houver
     }
 
     function stopCamera() {
+      cameraGeneration++;
       if (animationFrameId !== null) { cancelAnimationFrame(animationFrameId); animationFrameId = null; }
       if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; }
       video.srcObject = null;
@@ -2621,23 +2623,29 @@ let detectorError = "";   // mensagem de falha, se houver
         return;
       }
       stopCamera();
+      const generation = cameraGeneration;
       try {
         const videoConstraints = {
           width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 }
         };
         if (deviceId) videoConstraints.deviceId = { exact: deviceId };
 
-        stream = await navigator.mediaDevices.getUserMedia({ video: videoConstraints, audio: false });
+        const acquired = await navigator.mediaDevices.getUserMedia({ video: videoConstraints, audio: false });
+        if (generation !== cameraGeneration) { acquired.getTracks().forEach(t => t.stop()); return; }
+        stream = acquired;
         video.srcObject = stream;
         await video.play();
+        if (generation !== cameraGeneration) return;
         canvas.width = video.videoWidth;
         canvas.height = video.videoHeight;
         const activeDeviceId = stream.getVideoTracks()[0]?.getSettings?.().deviceId || deviceId;
         selectedDeviceId = activeDeviceId;
         await refreshCameras(activeDeviceId);
+        if (generation !== cameraGeneration) return;
         setRunningState(true);
         processFrame();
       } catch (error) {
+        if (generation !== cameraGeneration) return;
         const messages = {
           NotAllowedError: "Permissão negada. No Chrome, clique no ícone à esquerda do endereço e permita o uso da câmera.",
           NotFoundError: "Nenhuma câmera foi encontrada neste dispositivo.",
